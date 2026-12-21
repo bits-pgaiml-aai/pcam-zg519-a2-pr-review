@@ -1,0 +1,23 @@
+{
+  "pr_id": "PR-42",
+  "tests": {
+    "status": "failed",
+    "passed": 3,
+    "failed": 1,
+    "failures": [
+      {
+        "test": "test_lookup_order_injection",
+        "message": "Unexpected rows returned for crafted order_id"
+      }
+    ]
+  },
+  "scans": {
+    "status": "failed",
+    "tool": "semgrep-lite",
+    "issues": [
+      {"rule": "python.lang.security.audit.eval-detected", "file": "app/admin.py", "line": 18},
+      {"rule": "python.lang.security.audit.md5-used", "file": "app/auth_utils.py", "line": 7},
+      {"rule": "generic.secrets.security.detected-api-key", "file": "app/checkout.py", "line": 7}
+    ]
+  }
+}

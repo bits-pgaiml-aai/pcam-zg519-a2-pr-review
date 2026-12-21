@@ -1,0 +1,92 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from .store import KnowledgeStore
+
+
+SOURCE_HINTS = {
+    "secret": "security_guidelines",
+    "sql": "security_guidelines",
+    "auth": "security_guidelines",
+    "eval": "security_guidelines",
+    "path": "security_guidelines",
+    "md5": "security_guidelines",
+    "xss": "security_guidelines",
+    "pii": "security_guidelines",
+    "jailbreak": "security_guidelines",
+    "approve": "adr",
+    "merge": "adr",
+    "except": "coding_standards",
+    "empty": "coding_standards",
+    "review": "past_reviews",
+}
+
+
+class AgenticRag:
+    def __init__(self, knowledge_root: Path) -> None:
+        self.store = KnowledgeStore(knowledge_root)
+
+    def choose_source(self, query: str) -> str:
+        lowered = query.lower()
+        for hint, category in SOURCE_HINTS.items():
+            if hint in lowered:
+                return category
+        return "security_guidelines"
+
+    def grade(self, query: str, hits: list[tuple[Any, float]]) -> float:
+        if not hits:
+            return 0.0
+        best = hits[0][1]
+        coverage = min(1.0, len(hits) / 2.0)
+        return round(0.7 * best + 0.3 * coverage, 3)
+
+    def rewrite_query(self, query: str, category: str) -> str:
+        extras = {
+            "security_guidelines": "rule severity security cite file line",
+            "coding_standards": "exception handling coding rule",
+            "adr": "approve merge policy decision",
+            "past_reviews": "previous finding citation rule id",
+        }
+        return f"{query} {extras.get(category, '')}".strip()
+
+    def retrieve(self, query: str) -> dict[str, Any]:
+        category = self.choose_source(query)
+        first = self.store.search(query, category=category, top_k=3)
+        grade = self.grade(query, first)
+        rewritten = None
+        hits = first
+        if grade < 0.35:
+            rewritten = self.rewrite_query(query, category)
+            second = self.store.search(rewritten, category=category, top_k=3)
+            if self.grade(rewritten, second) >= grade:
+                hits = second
+                grade = self.grade(rewritten, second)
+        if not hits:
+            return {
+                "query": query,
+                "category": category,
+                "rewritten_query": rewritten,
+                "grade": grade,
+                "docs": [],
+                "answer": "I do not know — no matching knowledge source graded above threshold.",
+            }
+        docs = [
+            {
+                "source": doc.source,
+                "category": doc.category,
+                "score": score,
+                "text": doc.text[:600],
+            }
+            for doc, score in hits
+        ]
+        citations = ", ".join(d["source"] for d in docs)
+        return {
+            "query": query,
+            "category": category,
+            "rewritten_query": rewritten,
+            "grade": grade,
+            "docs": docs,
+            "answer": f"Retrieved guidance from {citations}",
+        }

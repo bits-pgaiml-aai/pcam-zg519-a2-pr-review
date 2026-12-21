@@ -1,0 +1,24 @@
+{
+  "name": "security-review-agent",
+  "version": "1.0",
+  "protocol": "A2A/1.0",
+  "description": "Independent security review agent owned by the AppSec team. Returns severity-tagged findings for a PR task.",
+  "owner": "appsec-team",
+  "url": "local://a2a/security-review-agent",
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false,
+    "stateTransitionHistory": true
+  },
+  "skills": [
+    {
+      "id": "security-diff-review",
+      "name": "Security Diff Review",
+      "description": "Analyze PR file contents for OWASP-style security defects and return findings with severity.",
+      "tags": ["security", "owasp", "sast"],
+      "examples": ["Review PR-42 for injection and secret leakage"]
+    }
+  ],
+  "defaultInputModes": ["application/json"],
+  "defaultOutputModes": ["application/json"]
+}

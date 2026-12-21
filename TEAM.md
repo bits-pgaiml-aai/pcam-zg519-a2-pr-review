@@ -14,7 +14,7 @@ We compare against the rubric and submit the strongest overall package.
 | S. Bhagat Singh | own branch or personal folder | TBD |
 | Karthik K | own branch or personal folder | TBD |
 | Snehalatha M | own branch or personal folder | TBD |
-| Venkata Srinivasa Rao Tunuguntla | **repo root** (this working tree) | Scaffold |
+| Venkata Srinivasa Rao Tunuguntla | **repo root** (this working tree) | Implemented |
 
 ## Shared contracts (every implementation must include)
 

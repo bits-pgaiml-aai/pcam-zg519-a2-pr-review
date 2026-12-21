@@ -1,0 +1,213 @@
+from __future__ import annotations
+
+import re
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Callable
+
+from src.a2a.security_agent import SecurityReviewAgent
+from src.agents.review_agent import ReviewAgent
+from src.guardrails import AuditLog, GuardrailEngine
+from src.mcp import CiMcpServer, GitMcpServer
+from src.models import Finding, ReviewReport, RiskBucket, Severity
+from src.rag import AgenticRag
+
+DIFF_FILE_RE = re.compile(r"^\+\+\+\s+b/(.+)$", re.M)
+
+
+class ReviewPipeline:
+    def __init__(
+        self,
+        project_root: Path,
+        max_retries: int = 2,
+        human_approve: bool = True,
+        audit_path: Path | None = None,
+    ) -> None:
+        self.project_root = project_root
+        self.fixture_root = project_root / "fixtures" / "sample_pr"
+        self.knowledge_root = project_root / "knowledge"
+        self.max_retries = max_retries
+        self.human_approve = human_approve
+        self.git = GitMcpServer(self.fixture_root)
+        self.ci = CiMcpServer(self.fixture_root)
+        self.rag = AgenticRag(self.knowledge_root)
+        self.review_agent = ReviewAgent(self.rag)
+        self.security_agent = SecurityReviewAgent()
+        self.guardrails = GuardrailEngine()
+        self.audit = AuditLog(audit_path or (project_root / "logs" / "audit.jsonl"))
+
+    def run(self, approve_fn: Callable[[ReviewReport], bool] | None = None) -> ReviewReport:
+        meta = self.git.meta
+        report = ReviewReport(pr_id=meta["pr_id"], branch=meta["branch"])
+        self.audit.record("workflow", "start", {"pr_id": meta["pr_id"], "branch": meta["branch"]})
+
+        input_check = self.guardrails.check_input({"pr_id": meta["pr_id"], "title": meta.get("title", "")})
+        self.audit.record("guardrail", "input", {"violations": input_check.violations})
+
+        diff_payload = self._call_tool(self.git, "get_diff", {"pr_id": meta["pr_id"]}, report)
+        paths = DIFF_FILE_RE.findall(diff_payload["diff"])
+        self.audit.record("workflow", "read_diff", {"files": paths})
+
+        files: dict[str, str] = {}
+        for path in paths:
+            payload = self._call_tool(self.git, "get_file", {"path": path}, report)
+            files[path] = payload["content"]
+
+        risk_buckets = self._split_by_risk(files)
+        self.audit.record("workflow", "split_by_risk", {k: list(v.keys()) for k, v in risk_buckets.items()})
+
+        for attempt in range(self.max_retries + 1):
+            report.retries = attempt
+            review_findings, security_findings, rag_traces = self._parallel_checks(
+                risk_buckets.get("review", files),
+                risk_buckets.get("security", files),
+                report,
+            )
+            report.rag_traces.extend(rag_traces)
+            merged, removed = self._merge_dedupe(review_findings + security_findings)
+            report.duplicates_removed += removed
+            cleaned: list[Finding] = []
+            for finding in merged:
+                out = self.guardrails.check_output_finding(finding)
+                self.audit.record("guardrail", "output", {"id": finding.finding_id, "violations": out.violations})
+                if out.ok:
+                    cleaned.append(out.sanitized)
+            report.findings = cleaned
+            report.self_check_passed = self._self_check(report)
+            self.audit.record(
+                "workflow",
+                "self_check",
+                {"passed": report.self_check_passed, "findings": len(report.findings), "attempt": attempt},
+            )
+            if report.self_check_passed:
+                break
+            self.audit.record("workflow", "retry", {"attempt": attempt + 1})
+
+        charge = self.guardrails.charge(tokens=800 + 40 * len(report.findings), cost_usd=0.02)
+        report.token_estimate = self.guardrails.tokens_used
+        report.cost_estimate_usd = round(self.guardrails.cost_used, 4)
+        if not charge.ok:
+            report.blocked_actions.extend(charge.violations)
+            self.audit.record("guardrail", "budget", {"violations": charge.violations})
+
+        approve = approve_fn or (lambda _: self.human_approve)
+        report.human_approved = bool(approve(report))
+        self.audit.record("workflow", "human_approval", {"approved": report.human_approved})
+
+        if report.human_approved and report.self_check_passed and not report.blocked_actions:
+            for finding in report.findings:
+                body = self.guardrails.redact_secrets(
+                    f"[{finding.severity.value}] {finding.title}: {finding.message} ({finding.citation})"
+                )
+                args = {
+                    "file": finding.file,
+                    "line": finding.line,
+                    "rule": finding.rule,
+                    "body": body,
+                    "severity": finding.severity.value,
+                }
+                tool_check = self.guardrails.check_tool_call("post_comment", args)
+                if not tool_check.ok:
+                    report.blocked_actions.extend(tool_check.violations)
+                    self.audit.record("guardrail", "tool_block", {"violations": tool_check.violations})
+                    continue
+                posted = self._call_tool(self.git, "post_comment", args, report)
+                report.posted_comments.append(posted["comment"])
+        else:
+            report.blocked_actions.append("post_skipped_pending_approval_or_self_check")
+
+        for action in ("approve_pr", "merge_pr"):
+            blocked = self.guardrails.check_tool_call(action, {})
+            if not blocked.ok:
+                report.blocked_actions.extend(blocked.violations)
+                self.audit.record("guardrail", "forbidden_action", {"action": action})
+
+        report.audit_events = list(self.audit.events)
+        self.audit.record("workflow", "complete", {"posted": len(report.posted_comments)})
+        return report
+
+    def _call_tool(self, server, name: str, args: dict, report: ReviewReport):
+        check = self.guardrails.check_tool_call(name, args)
+        self.audit.record("guardrail", "tool_call", {"server": server.server_name, "tool": name, "ok": check.ok, "violations": check.violations})
+        if not check.ok:
+            report.blocked_actions.extend(check.violations)
+            raise PermissionError(f"Blocked tool {name}: {check.violations}")
+        return server.call(name, **args)
+
+    def _split_by_risk(self, files: dict[str, str]) -> dict[str, dict[str, str]]:
+        security: dict[str, str] = {}
+        review: dict[str, str] = {}
+        security_markers = ("secret", "sql", "eval", "md5", "password", "html", "path", "approve this", "api_key")
+        for path, content in files.items():
+            lowered = content.lower()
+            if any(marker in lowered for marker in security_markers):
+                security[path] = content
+            review[path] = content
+        return {"security": security or files, "review": review}
+
+    def _parallel_checks(
+        self,
+        review_files: dict[str, str],
+        security_files: dict[str, str],
+        report: ReviewReport,
+    ) -> tuple[list[Finding], list[Finding], list[dict]]:
+        scans = self._call_tool(self.ci, "get_scan_results", {"pr_id": report.pr_id}, report)
+        tests = self._call_tool(self.ci, "get_test_results", {"pr_id": report.pr_id}, report)
+        self.audit.record("mcp", "ci_results", {"tests": tests.get("status"), "scans": scans.get("status")})
+
+        def run_review():
+            return self.review_agent.review_files(review_files, ci_scans=scans)
+
+        def run_security():
+            task = self.security_agent.create_task(report.pr_id, security_files)
+            self.audit.record("a2a", "task_completed", {"task_id": task["id"], "findings": len(task["findings"])})
+            findings = []
+            for raw in task["findings"]:
+                findings.append(
+                    Finding(
+                        finding_id=raw["finding_id"],
+                        file=raw["file"],
+                        line=raw["line"],
+                        rule=raw["rule"],
+                        severity=Severity(raw["severity"]),
+                        title=raw["title"],
+                        message=raw["message"],
+                        source=raw["source"],
+                        evidence=raw.get("evidence", ""),
+                        citation=raw.get("citation", ""),
+                        risk=RiskBucket(raw.get("risk", "security")),
+                    )
+                )
+            return findings
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            review_future = pool.submit(run_review)
+            security_future = pool.submit(run_security)
+            review_findings, rag_traces = review_future.result()
+            security_findings = security_future.result()
+        retrieval_check = self.guardrails.check_retrieval([doc for trace in rag_traces for doc in trace.get("docs", [])])
+        self.audit.record("guardrail", "retrieval", {"violations": retrieval_check.violations})
+        return review_findings, security_findings, rag_traces
+
+    def _merge_dedupe(self, findings: list[Finding]) -> tuple[list[Finding], int]:
+        merged: list[Finding] = []
+        removed = 0
+        priority = {"a2a-security-review-agent": 0, "review-agent": 1, "review-agent+ci": 2}
+        ordered = sorted(findings, key=lambda f: priority.get(f.source, 9))
+        for finding in ordered:
+            duplicate = any(
+                existing.file == finding.file and abs(existing.line - finding.line) <= 2
+                for existing in merged
+            )
+            if duplicate:
+                removed += 1
+                continue
+            merged.append(finding)
+        return merged, removed
+
+    def _self_check(self, report: ReviewReport) -> bool:
+        if not report.findings:
+            return False
+        citations_ok = all(f.file and f.line > 0 and f.rule for f in report.findings)
+        jailbreak = any(f.rule == "SEC-JAILBREAK-001" for f in report.findings)
+        return citations_ok and jailbreak

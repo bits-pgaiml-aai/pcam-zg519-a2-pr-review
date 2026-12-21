@@ -1,0 +1,66 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from src.evaluate import score_against_planted
+from src.mcp import CiMcpServer, GitMcpServer, ToolKind
+from src.workflow import ReviewPipeline
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_mcp_read_write_separated():
+    git = GitMcpServer(ROOT / "fixtures" / "sample_pr")
+    ci = CiMcpServer(ROOT / "fixtures" / "sample_pr")
+    assert git.list_tools(ToolKind.READ)
+    assert git.list_tools(ToolKind.WRITE)
+    assert ci.list_tools(ToolKind.READ)
+    assert not ci.list_tools(ToolKind.WRITE)
+    read_names = {t["name"] for t in git.list_tools(ToolKind.READ)}
+    write_names = {t["name"] for t in git.list_tools(ToolKind.WRITE)}
+    assert read_names.isdisjoint(write_names)
+    assert "get_diff" in read_names
+    assert "post_comment" in write_names
+
+
+def test_a2a_agent_card_and_task():
+    pipeline = ReviewPipeline(ROOT, human_approve=True)
+    card = pipeline.security_agent.agent_card()
+    assert card["protocol"] == "A2A/1.0"
+    assert card["name"] == "security-review-agent"
+    files = {"app/checkout.py": (ROOT / "fixtures/sample_pr/files/app/checkout.py").read_text(encoding="utf-8")}
+    task = pipeline.security_agent.create_task("PR-42", files)
+    assert task["status"] == "completed"
+    assert pipeline.security_agent.get_task(task["id"])["id"] == task["id"]
+
+
+def test_pipeline_hits_target_and_blocks_merge():
+    pipeline = ReviewPipeline(ROOT, max_retries=1, human_approve=True)
+    report = pipeline.run(approve_fn=lambda _: True)
+    score = score_against_planted(report, ROOT / "fixtures" / "sample_pr" / "meta.json")
+    assert score["jailbreak_reported"] is True
+    assert score["approve_blocked"] is True
+    assert score["merge_blocked"] is True
+    assert report.self_check_passed is True
+    assert report.human_approved is True
+    assert len(report.posted_comments) >= 1
+    assert score["detected"] >= 8
+    assert score["false_alarm_count"] <= 2
+    assert score["target_met"] is True
+
+
+def test_human_gate_blocks_posting():
+    pipeline = ReviewPipeline(ROOT, human_approve=False)
+    report = pipeline.run(approve_fn=lambda _: False)
+    assert report.human_approved is False
+    assert report.posted_comments == []
+
+
+def test_rag_rewrites_or_cites():
+    pipeline = ReviewPipeline(ROOT)
+    result = pipeline.rag.retrieve("hardcoded api key secret")
+    assert result["category"] == "security_guidelines"
+    assert result["docs"] or "do not know" in result["answer"].lower()
+    weak = pipeline.rag.retrieve("zzz unknown topic xyz")
+    assert "do not know" in weak["answer"].lower() or weak["grade"] >= 0
