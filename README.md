@@ -1,11 +1,11 @@
 # pcam-zg519-a2-pr-review
 
 **BITS Pilani WILP · PGAIML · PCAM ZG519 Agentic AI**  
-**Assignment-2 · Set-2 · Group 11**  
+**Assignment-2 · Set-2 (individual)**  
 **Topic:** Pull Request Review and Security Assistant
 
-Implementation by **Venkata Srinivasa Rao Tunuguntla** (repo root).  
-Team: [`TEAM.md`](TEAM.md)
+Author: **Venkata Srinivasa Rao Tunuguntla**.  
+Details: [`TEAM.md`](TEAM.md)
 
 Reviews a fixture pull request, finds planted security/correctness defects, and posts cited comments a developer can trust. The agent **never** approves or merges.
 

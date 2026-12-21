@@ -1,22 +1,19 @@
-# Team — Group 11
+# Author — Assignment-2 (Set-2)
 
-BITS Pilani WILP · PGAIML · PCAM ZG519 Agentic AI · Assignment-2 (Set-2)  
+BITS Pilani WILP · PGAIML · PCAM ZG519 Agentic AI  
 **Due:** Sunday, 3 January 2027, 11:59 PM  
 **Repo:** https://github.com/bits-pgaiml-aai/pcam-zg519-a2-pr-review
 
-## Working model
+## Ownership
 
-Each member may implement independently.  
-We compare against the rubric and submit the strongest overall package.
+This is an **individual** submission (Set-2 is assigned across Groups 7–12 on Moodle).  
+Moodle may still show a group label for the cohort; the work and viva are per student.
 
-| Name | Where to put / find implementation | Status |
-|------|--------------------------------------|--------|
-| S. Bhagat Singh | own branch or personal folder | TBD |
-| Karthik K | own branch or personal folder | TBD |
-| Snehalatha M | own branch or personal folder | TBD |
-| Venkata Srinivasa Rao Tunuguntla | **repo root** (this working tree) | Implemented |
+| Name | Role | Status |
+|------|------|--------|
+| Venkata Srinivasa Rao Tunuguntla | Sole author (repo root) | Implemented |
 
-## Shared contracts (every implementation must include)
+## Requirements covered
 
 - Topic: Pull Request Review and Security Assistant
 - Agent workflow with parallel review/security checks, merge, self-check, post
