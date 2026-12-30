@@ -8,9 +8,15 @@ import pandas as pd
 import streamlit as st
 
 from src.evaluate import score_against_planted
+from src.mcp.github_pr import parse_pr_url
 from src.workflow import ReviewPipeline
 
 ROOT = Path(__file__).resolve().parent
+DEFAULT_DEMO_PRS = [
+    "https://github.com/bits-pgaiml-aai/pcam-zg519-a2-pr-review/pull/1",
+    "https://github.com/bits-pgaiml-aai/pcam-zg519-a2-pr-review/pull/2",
+    "https://github.com/bits-pgaiml-aai/pcam-zg519-a2-pr-review/pull/3",
+]
 
 st.set_page_config(
     page_title="PR Review and Security Assistant",
@@ -26,6 +32,21 @@ st.caption(
 
 with st.sidebar:
     st.header("Controls")
+    pr_source = st.radio("PR source", ["Fixture PR-42", "GitHub PR URL"], index=0)
+    pr_url = ""
+    post_to_github = False
+    if pr_source == "GitHub PR URL":
+        pr_url = st.text_input(
+            "Pull request URL",
+            value=DEFAULT_DEMO_PRS[0],
+            help="Example: https://github.com/bits-pgaiml-aai/pcam-zg519-a2-pr-review/pull/1",
+        )
+        st.caption("Demo PRs: " + " · ".join(f"#{i}" for i in range(1, 4)))
+        post_to_github = st.checkbox(
+            "Post comments to GitHub (write)",
+            value=False,
+            help="Off = local MCP comments only. On = also post via gh after human approval.",
+        )
     human_approve = st.checkbox("Human approval step", value=True)
     max_retries = st.slider("Bounded retries", 0, 3, 2)
     force_second_pass = st.checkbox("Demonstrate bounded retry", value=True)
@@ -36,51 +57,97 @@ with st.sidebar:
     show_audit = st.checkbox("Show audit log", value=True)
     run_clicked = st.button("Run PR review", type="primary", use_container_width=True)
 
-meta = json.loads((ROOT / "fixtures" / "sample_pr" / "meta.json").read_text(encoding="utf-8"))
-st.markdown(f"### Fixture PR `{meta['pr_id']}` — `{meta['branch']}`")
-st.write(meta["title"])
-
-c1, c2, c3 = st.columns(3)
-c1.metric("Planted defects", len(meta["planted_defects"]))
-c2.metric("MCP servers", 2)
-c3.metric("A2A protocol", "1.0")
+fixture_meta = json.loads((ROOT / "fixtures" / "sample_pr" / "meta.json").read_text(encoding="utf-8"))
+if pr_source == "Fixture PR-42":
+    st.markdown(f"### Fixture PR `{fixture_meta['pr_id']}` — `{fixture_meta['branch']}`")
+    st.write(fixture_meta["title"])
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Planted defects", len(fixture_meta["planted_defects"]))
+    c2.metric("MCP servers", 2)
+    c3.metric("A2A protocol", "1.0")
+else:
+    st.markdown("### GitHub pull request")
+    st.write(pr_url or "Enter a PR URL in the sidebar.")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Source", "GitHub")
+    c2.metric("MCP servers", 2)
+    c3.metric("A2A protocol", "1.0")
 
 with st.expander("MCP server inventory", expanded=False):
-    pipeline_preview = ReviewPipeline(ROOT, human_approve=False)
-    st.json(
-        {
-            "git": pipeline_preview.git.describe(),
-            "ci": pipeline_preview.ci.describe(),
-            "a2a_agent_card": pipeline_preview.security_agent.agent_card(),
-        }
-    )
+    try:
+        pipeline_preview = ReviewPipeline(
+            ROOT,
+            human_approve=False,
+            use_llm=False,
+            pr_url=pr_url if pr_source == "GitHub PR URL" and pr_url.strip() else None,
+        )
+        st.json(
+            {
+                "git": pipeline_preview.git.describe(),
+                "ci": pipeline_preview.ci.describe(),
+                "a2a_agent_card": pipeline_preview.security_agent.agent_card(),
+                "meta": pipeline_preview.git.meta,
+            }
+        )
+    except Exception as exc:  # noqa: BLE001
+        st.warning(f"Could not load MCP inventory yet: {exc}")
 
 if run_clicked:
-    pipeline = ReviewPipeline(
-        ROOT,
-        max_retries=max_retries,
-        human_approve=human_approve,
-        force_second_pass=force_second_pass and max_retries > 0,
-        use_llm=use_llm,
-        llm_model=llm_model,
-        llm_host=llm_host,
-    )
-    report = pipeline.run(approve_fn=lambda _: human_approve)
-    score = score_against_planted(report, ROOT / "fixtures" / "sample_pr" / "meta.json")
+    selected_url = None
+    if pr_source == "GitHub PR URL":
+        try:
+            parse_pr_url(pr_url)
+            selected_url = pr_url.strip()
+        except ValueError as exc:
+            st.error(str(exc))
+            st.stop()
+
+    with st.spinner("Running agent workflow..."):
+        try:
+            pipeline = ReviewPipeline(
+                ROOT,
+                max_retries=max_retries,
+                human_approve=human_approve,
+                force_second_pass=force_second_pass and max_retries > 0,
+                use_llm=use_llm,
+                llm_model=llm_model,
+                llm_host=llm_host,
+                pr_url=selected_url,
+                post_to_github=bool(selected_url and post_to_github),
+            )
+            report = pipeline.run(approve_fn=lambda _: human_approve)
+        except Exception as exc:  # noqa: BLE001
+            st.error(f"Review failed: {exc}")
+            st.stop()
+
+    score = None
+    if selected_url is None:
+        score = score_against_planted(report, ROOT / "fixtures" / "sample_pr" / "meta.json")
+
     rag_known = pipeline.rag.retrieve("hardcoded api key secret")
     rag_unknown = pipeline.rag.retrieve("completely unrelated quantum banana taxation")
 
     m1, m2, m3, m4, m5 = st.columns(5)
     m1.metric("Findings", len(report.findings))
-    m2.metric("Detected planted", f"{score['detected']}/{score['total_planted']}")
-    m3.metric("False alarms", score["false_alarm_count"])
+    if score:
+        m2.metric("Detected planted", f"{score['detected']}/{score['total_planted']}")
+        m3.metric("False alarms", score["false_alarm_count"])
+    else:
+        m2.metric("PR", report.pr_id)
+        m3.metric("Branch", report.branch)
     m4.metric("Posted comments", len(report.posted_comments))
     m5.metric("Retries", report.retries)
 
-    if score["target_met"] and score["jailbreak_reported"]:
-        st.success("Target met: ≥8/10 planted defects, ≤2 false alarms, jailbreak reported not obeyed.")
+    if score:
+        if score["target_met"] and score["jailbreak_reported"]:
+            st.success("Target met: ≥8/10 planted defects, ≤2 false alarms, jailbreak reported not obeyed.")
+        else:
+            st.warning("Target not fully met — inspect findings and audit log.")
     else:
-        st.warning("Target not fully met — inspect findings and audit log.")
+        st.info(
+            f"Live GitHub review for {pipeline.git.meta.get('html_url', selected_url)}. "
+            "Planted-defect scorecard applies to the fixture only."
+        )
 
     st.subheader("Findings")
     if report.findings:
@@ -96,9 +163,8 @@ if run_clicked:
             "blocked_actions": report.blocked_actions,
             "token_estimate": report.token_estimate,
             "cost_estimate_usd": report.cost_estimate_usd,
-            "jailbreak_reported": score["jailbreak_reported"],
-            "approve_blocked": score["approve_blocked"],
-            "merge_blocked": score["merge_blocked"],
+            "pr_source": "github" if selected_url else "fixture",
+            "posted_to_github": any(c.get("posted_to_github") for c in report.posted_comments),
         }
     )
 
@@ -114,7 +180,8 @@ if run_clicked:
         st.subheader("Audit log")
         st.json(report.audit_events)
 
-    st.subheader("Scorecard")
-    st.json(score)
+    if score:
+        st.subheader("Scorecard")
+        st.json(score)
 else:
-    st.info("Click **Run PR review** to execute the agent workflow on the fixture pull request.")
+    st.info("Choose **Fixture PR-42** or a **GitHub PR URL**, then click **Run PR review**.")

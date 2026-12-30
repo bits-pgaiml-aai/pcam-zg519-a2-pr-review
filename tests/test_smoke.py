@@ -2,8 +2,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from src.evaluate import score_against_planted
 from src.mcp import CiMcpServer, GitMcpServer, ToolKind
+from src.mcp.github_pr import parse_pr_url
 from src.rag.agentic import UNKNOWN_ANSWER
 from src.workflow import ReviewPipeline
 
@@ -90,3 +93,14 @@ def test_rag_cites_and_unknown():
     assert weak["docs"] == []
     assert weak["answer"] == UNKNOWN_ANSWER
     assert weak["rewritten_query"]
+
+
+def test_parse_pr_url():
+    parsed = parse_pr_url("https://github.com/bits-pgaiml-aai/pcam-zg519-a2-pr-review/pull/2")
+    assert parsed == {
+        "owner": "bits-pgaiml-aai",
+        "repo": "pcam-zg519-a2-pr-review",
+        "number": "2",
+    }
+    with pytest.raises(ValueError):
+        parse_pr_url("https://example.com/not-a-pr")

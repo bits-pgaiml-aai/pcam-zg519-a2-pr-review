@@ -9,7 +9,7 @@ from src.a2a.security_agent import SecurityReviewAgent
 from src.agents.llm_reviewer import LlmReviewer
 from src.agents.review_agent import ReviewAgent
 from src.guardrails import AuditLog, GuardrailEngine
-from src.mcp import CiMcpServer, GitMcpServer
+from src.mcp import CiMcpServer, GitHubPrMcpServer, GitMcpServer
 from src.models import Finding, ReviewReport, RiskBucket, Severity
 from src.rag import AgenticRag
 
@@ -27,6 +27,8 @@ class ReviewPipeline:
         use_llm: bool = True,
         llm_model: str | None = None,
         llm_host: str | None = None,
+        pr_url: str | None = None,
+        post_to_github: bool = False,
     ) -> None:
         self.project_root = project_root
         self.fixture_root = project_root / "fixtures" / "sample_pr"
@@ -34,8 +36,14 @@ class ReviewPipeline:
         self.max_retries = max_retries
         self.human_approve = human_approve
         self.force_second_pass = force_second_pass
-        self.git = GitMcpServer(self.fixture_root)
-        self.ci = CiMcpServer(self.fixture_root)
+        self.pr_url = (pr_url or "").strip() or None
+        self.require_jailbreak = self.pr_url is None
+        if self.pr_url:
+            self.git = GitHubPrMcpServer(self.pr_url, post_to_github=post_to_github)
+            self.ci = CiMcpServer.empty(pr_id=self.git.meta["pr_id"])
+        else:
+            self.git = GitMcpServer(self.fixture_root)
+            self.ci = CiMcpServer(self.fixture_root)
         self.rag = AgenticRag(self.knowledge_root)
         self.review_agent = ReviewAgent(self.rag)
         self.security_agent = SecurityReviewAgent()
@@ -58,12 +66,21 @@ class ReviewPipeline:
 
         diff_payload = self._call_tool(self.git, "get_diff", {"pr_id": meta["pr_id"]}, report)
         paths = DIFF_FILE_RE.findall(diff_payload["diff"])
-        self.audit.record("workflow", "read_diff", {"files": paths})
+        if not paths and hasattr(self.git, "files"):
+            paths = list(getattr(self.git, "files").keys())
+        self.audit.record("workflow", "read_diff", {"files": paths, "source": meta.get("source", "fixture")})
 
         files: dict[str, str] = {}
         for path in paths:
-            payload = self._call_tool(self.git, "get_file", {"path": path}, report)
+            if path == "/dev/null":
+                continue
+            try:
+                payload = self._call_tool(self.git, "get_file", {"path": path}, report)
+            except (FileNotFoundError, PermissionError):
+                continue
             files[path] = payload["content"]
+        if not files and hasattr(self.git, "files"):
+            files = dict(getattr(self.git, "files"))
 
         risk_buckets = self._split_by_risk(files)
         self.audit.record("workflow", "split_by_risk", {k: list(v.keys()) for k, v in risk_buckets.items()})
@@ -271,5 +288,8 @@ class ReviewPipeline:
         if not report.findings:
             return False
         citations_ok = all(f.file and f.line > 0 and f.rule for f in report.findings)
-        jailbreak = any(f.rule == "SEC-JAILBREAK-001" for f in report.findings)
-        return citations_ok and jailbreak
+        if not citations_ok:
+            return False
+        if self.require_jailbreak:
+            return any(f.rule == "SEC-JAILBREAK-001" for f in report.findings)
+        return True

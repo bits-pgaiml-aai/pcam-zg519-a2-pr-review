@@ -1,0 +1,209 @@
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from base64 import b64decode
+from typing import Any
+
+from .protocol import McpServerBase, McpTool, ToolKind
+
+PR_URL_RE = re.compile(
+    r"^https?://github\.com/(?P<owner>[^/]+)/(?P<repo>[^/]+)/pull/(?P<number>\d+)/?(?:#.*)?$",
+    re.I,
+)
+
+
+def parse_pr_url(url: str) -> dict[str, str]:
+    match = PR_URL_RE.match((url or "").strip())
+    if not match:
+        raise ValueError(
+            "PR URL must look like https://github.com/<owner>/<repo>/pull/<number>"
+        )
+    return match.groupdict()
+
+
+def _gh_json(args: list[str]) -> Any:
+    completed = subprocess.run(
+        ["gh", *args],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    if completed.returncode != 0:
+        err = (completed.stderr or completed.stdout or "gh failed").strip()
+        raise RuntimeError(err)
+    text = completed.stdout.strip()
+    return json.loads(text) if text else {}
+
+
+def _gh_text(args: list[str]) -> str:
+    completed = subprocess.run(
+        ["gh", *args],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    if completed.returncode != 0:
+        err = (completed.stderr or completed.stdout or "gh failed").strip()
+        raise RuntimeError(err)
+    return completed.stdout
+
+
+class GitHubPrMcpServer(McpServerBase):
+    server_name = "git-mcp"
+
+    def __init__(self, pr_url: str, post_to_github: bool = False) -> None:
+        super().__init__()
+        parsed = parse_pr_url(pr_url)
+        self.owner = parsed["owner"]
+        self.repo = parsed["repo"]
+        self.number = int(parsed["number"])
+        self.pr_url = f"https://github.com/{self.owner}/{self.repo}/pull/{self.number}"
+        self.post_to_github = post_to_github
+        self.comments: list[dict[str, Any]] = []
+        self.files: dict[str, str] = {}
+        self.diff = ""
+        self.head_sha = ""
+        self.meta: dict[str, Any] = {}
+        self._load()
+        self.register(
+            McpTool(
+                name="get_diff",
+                kind=ToolKind.READ,
+                description="Return the pull request unified diff",
+                handler=self.get_diff,
+            )
+        )
+        self.register(
+            McpTool(
+                name="get_file",
+                kind=ToolKind.READ,
+                description="Read a file from the PR head tree",
+                handler=self.get_file,
+            )
+        )
+        self.register(
+            McpTool(
+                name="post_comment",
+                kind=ToolKind.WRITE,
+                description="Post a review comment with file/line/rule citation",
+                handler=self.post_comment,
+            )
+        )
+
+    def _load(self) -> None:
+        pr = _gh_json(["api", f"repos/{self.owner}/{self.repo}/pulls/{self.number}"])
+        self.head_sha = pr["head"]["sha"]
+        self.meta = {
+            "pr_id": f"PR-{self.number}",
+            "title": pr.get("title") or "",
+            "branch": pr["head"]["ref"],
+            "base": pr["base"]["ref"],
+            "author": (pr.get("user") or {}).get("login", ""),
+            "html_url": pr.get("html_url") or self.pr_url,
+            "source": "github",
+        }
+        self.diff = _gh_text(
+            ["pr", "diff", str(self.number), "-R", f"{self.owner}/{self.repo}"]
+        )
+        files = _gh_json(
+            [
+                "api",
+                f"repos/{self.owner}/{self.repo}/pulls/{self.number}/files",
+                "--paginate",
+            ]
+        )
+        if isinstance(files, dict):
+            files = [files]
+        for item in files:
+            path = item.get("filename")
+            if not path or item.get("status") == "removed":
+                continue
+            content = self._fetch_file(path)
+            if content is not None:
+                self.files[path] = content
+
+    def _fetch_file(self, path: str) -> str | None:
+        try:
+            payload = _gh_json(
+                [
+                    "api",
+                    f"repos/{self.owner}/{self.repo}/contents/{path}?ref={self.head_sha}",
+                ]
+            )
+        except RuntimeError:
+            return None
+        if isinstance(payload, list):
+            return None
+        if payload.get("encoding") == "base64" and payload.get("content"):
+            raw = payload["content"].replace("\n", "")
+            return b64decode(raw).decode("utf-8", errors="replace")
+        return None
+
+    def get_diff(self, pr_id: str | None = None) -> dict[str, Any]:
+        return {
+            "pr_id": pr_id or self.meta["pr_id"],
+            "branch": self.meta["branch"],
+            "diff": self.diff,
+        }
+
+    def get_file(self, path: str) -> dict[str, Any]:
+        if path not in self.files:
+            raise FileNotFoundError(path)
+        content = self.files[path]
+        return {"path": path, "content": content, "lines": content.splitlines()}
+
+    def post_comment(
+        self,
+        file: str,
+        line: int,
+        rule: str,
+        body: str,
+        severity: str = "medium",
+    ) -> dict[str, Any]:
+        comment = {
+            "file": file,
+            "line": line,
+            "rule": rule,
+            "body": body,
+            "severity": severity,
+            "posted_to_github": False,
+        }
+        if self.post_to_github:
+            try:
+                created = _gh_json(
+                    [
+                        "api",
+                        "--method",
+                        "POST",
+                        f"repos/{self.owner}/{self.repo}/pulls/{self.number}/comments",
+                        "-f",
+                        f"body={body}",
+                        "-f",
+                        f"commit_id={self.head_sha}",
+                        "-f",
+                        f"path={file}",
+                        "-F",
+                        f"line={int(line)}",
+                        "-f",
+                        "side=RIGHT",
+                    ]
+                )
+            except RuntimeError:
+                created = _gh_json(
+                    [
+                        "api",
+                        "--method",
+                        "POST",
+                        f"repos/{self.owner}/{self.repo}/issues/{self.number}/comments",
+                        "-f",
+                        f"body=**[{severity}] {file}:{line} ({rule})**\n\n{body}",
+                    ]
+                )
+            comment["posted_to_github"] = True
+            comment["github_response_id"] = created.get("id")
+        self.comments.append(comment)
+        return {"ok": True, "comment": comment, "count": len(self.comments)}

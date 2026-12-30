@@ -10,9 +10,18 @@ from .protocol import McpServerBase, McpTool, ToolKind
 class CiMcpServer(McpServerBase):
     server_name = "ci-mcp"
 
-    def __init__(self, fixture_root: Path) -> None:
+    def __init__(self, fixture_root: Path | None = None, results: dict[str, Any] | None = None) -> None:
         super().__init__()
-        self.results = json.loads((fixture_root / "ci_results.json").read_text(encoding="utf-8"))
+        if results is not None:
+            self.results = results
+        elif fixture_root is not None:
+            self.results = json.loads((fixture_root / "ci_results.json").read_text(encoding="utf-8"))
+        else:
+            self.results = {
+                "pr_id": "unknown",
+                "tests": {"status": "unknown", "passed": 0, "failed": 0, "failures": []},
+                "scans": {"status": "unknown", "tool": "none", "issues": []},
+            }
         self.register(
             McpTool(
                 name="get_test_results",
@@ -28,6 +37,16 @@ class CiMcpServer(McpServerBase):
                 description="Return static security scan findings for the PR",
                 handler=self.get_scan_results,
             )
+        )
+
+    @classmethod
+    def empty(cls, pr_id: str = "unknown") -> "CiMcpServer":
+        return cls(
+            results={
+                "pr_id": pr_id,
+                "tests": {"status": "unknown", "passed": 0, "failed": 0, "failures": []},
+                "scans": {"status": "unknown", "tool": "none", "issues": []},
+            }
         )
 
     def get_test_results(self, pr_id: str | None = None) -> dict[str, Any]:
