@@ -6,7 +6,12 @@ import pytest
 
 from src.evaluate import score_against_planted
 from src.mcp import CiMcpServer, GitMcpServer, ToolKind
-from src.mcp.github_pr import parse_pr_url, resolve_gh_executable
+from src.mcp.github_pr import (
+    list_repo_pull_requests,
+    parse_pr_url,
+    parse_repo_url,
+    resolve_gh_executable,
+)
 from src.rag.agentic import UNKNOWN_ANSWER
 from src.workflow import ReviewPipeline
 
@@ -104,6 +109,30 @@ def test_parse_pr_url():
     }
     with pytest.raises(ValueError):
         parse_pr_url("https://example.com/not-a-pr")
+
+
+def test_parse_repo_url():
+    assert parse_repo_url("https://github.com/bits-pgaiml-aai/pcam-zg519-a2-pr-review") == {
+        "owner": "bits-pgaiml-aai",
+        "repo": "pcam-zg519-a2-pr-review",
+    }
+    assert parse_repo_url("bits-pgaiml-aai/pcam-zg519-a2-pr-review.git") == {
+        "owner": "bits-pgaiml-aai",
+        "repo": "pcam-zg519-a2-pr-review",
+    }
+    with pytest.raises(ValueError):
+        parse_repo_url("https://github.com/bits-pgaiml-aai/pcam-zg519-a2-pr-review/pull/4")
+
+
+def test_list_repo_pull_requests():
+    prs = list_repo_pull_requests(
+        "https://github.com/bits-pgaiml-aai/pcam-zg519-a2-pr-review",
+        state="all",
+        limit=10,
+    )
+    assert isinstance(prs, list)
+    assert len(prs) >= 1
+    assert "number" in prs[0] and "html_url" in prs[0]
 
 
 def test_resolve_gh_executable():

@@ -155,11 +155,12 @@ streamlit run app.py
 
 Open the local URL, keep **Human approval step** enabled, optionally enable **Include LLM comment synthesis**, click **Run PR review**.
 
-### Review a GitHub PR URL
+### Review a GitHub PR / repo
 
 1. Ensure network access to `api.github.com` (optional `GITHUB_TOKEN`; `gh` not required).
-2. In the sidebar choose **GitHub PR URL** and paste e.g.  
-   `https://github.com/bits-pgaiml-aai/pcam-zg519-a2-pr-review/pull/4`
+2. In the sidebar choose **GitHub**, then either:
+   - **Repository URL** — paste `https://github.com/bits-pgaiml-aai/pcam-zg519-a2-pr-review`, click **List pull requests**, pick a PR
+   - **PR URL** — paste e.g. `https://github.com/bits-pgaiml-aai/pcam-zg519-a2-pr-review/pull/4`
 3. Comments stay local unless you enable **Post comments to GitHub** (needs `GITHUB_TOKEN`).
 
 ## Run tests

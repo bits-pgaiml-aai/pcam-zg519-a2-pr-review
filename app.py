@@ -9,10 +9,11 @@ import pandas as pd
 import streamlit as st
 
 from src.evaluate import score_against_planted
-from src.mcp.github_pr import parse_pr_url
+from src.mcp.github_pr import list_repo_pull_requests, parse_pr_url, parse_repo_url
 from src.workflow import ReviewPipeline
 
 ROOT = Path(__file__).resolve().parent
+DEFAULT_DEMO_REPO = "https://github.com/bits-pgaiml-aai/pcam-zg519-a2-pr-review"
 DEFAULT_DEMO_PRS = [
     "https://github.com/bits-pgaiml-aai/pcam-zg519-a2-pr-review/pull/4",
     "https://github.com/bits-pgaiml-aai/pcam-zg519-a2-pr-review/pull/5",
@@ -40,6 +41,25 @@ html, body, [class*="css"]  {
 }
 [data-testid="stSidebar"] * { color: #e2e8f0 !important; }
 [data-testid="stSidebar"] .stRadio label, [data-testid="stSidebar"] label { color: #cbd5e1 !important; }
+[data-testid="stSidebar"] input,
+[data-testid="stSidebar"] textarea,
+[data-testid="stSidebar"] [data-baseweb="input"] input,
+[data-testid="stSidebar"] [data-baseweb="textarea"] textarea,
+[data-testid="stSidebar"] [data-baseweb="select"] *,
+[data-testid="stSidebar"] .stTextInput input,
+[data-testid="stSidebar"] .stTextArea textarea,
+[data-testid="stSidebar"] .stNumberInput input,
+[data-testid="stSidebar"] .stSelectbox div[data-baseweb="select"] span {
+  color: #0f172a !important;
+  -webkit-text-fill-color: #0f172a !important;
+  caret-color: #0f172a !important;
+}
+[data-testid="stSidebar"] input::placeholder,
+[data-testid="stSidebar"] textarea::placeholder {
+  color: #64748b !important;
+  -webkit-text-fill-color: #64748b !important;
+  opacity: 1;
+}
 [data-testid="stSidebar"] .stButton > button {
   background: #7c3aed; color: white !important; border: 0; border-radius: 10px; font-weight: 600;
 }
@@ -132,6 +152,14 @@ def _snippet_for_finding(pipeline: ReviewPipeline, finding) -> str:
         return finding.evidence or ""
 
 
+def _pr_option_label(pr: dict) -> str:
+    draft = " · draft" if pr.get("draft") else ""
+    title = (pr.get("title") or "").strip()
+    if len(title) > 48:
+        title = title[:45] + "…"
+    return f"#{pr['number']} · {pr.get('state', 'open')}{draft} · {title}"
+
+
 with st.sidebar:
     st.markdown('<div class="rd-brand">review<span>desk</span></div>', unsafe_allow_html=True)
     st.markdown('<div class="rd-muted">BITS PGAIML · PCAM ZG519 · Assignment-2</div>', unsafe_allow_html=True)
@@ -139,12 +167,53 @@ with st.sidebar:
     st.caption("bits-pgaiml-aai / pcam-zg519-a2-pr-review")
     st.markdown("---")
     st.markdown('<div class="rd-panel-label">Pull request source</div>', unsafe_allow_html=True)
-    pr_source = st.radio("PR source", ["Fixture PR-42", "GitHub PR URL"], index=0, label_visibility="collapsed")
+    pr_source = st.radio(
+        "PR source",
+        ["Fixture PR-42", "GitHub"],
+        index=0,
+        label_visibility="collapsed",
+    )
     pr_url = ""
     post_to_github = False
-    if pr_source == "GitHub PR URL":
-        pr_url = st.text_input("Pull request URL", value=DEFAULT_DEMO_PRS[0])
-        st.caption("Mixed diffs: #4 · #5 · add-only: #1–#3")
+    if pr_source == "GitHub":
+        github_entry = st.radio(
+            "GitHub entry",
+            ["Repository URL", "PR URL"],
+            index=0,
+            horizontal=True,
+        )
+        if github_entry == "PR URL":
+            pr_url = st.text_input("Pull request URL", value=DEFAULT_DEMO_PRS[0])
+            st.caption("Example: …/pull/4 · mixed diffs #4/#5 · add-only #1–#3")
+        else:
+            repo_url = st.text_input("Repository URL", value=DEFAULT_DEMO_REPO)
+            pr_state = st.selectbox("PR state", ["open", "all", "closed"], index=0)
+            list_clicked = st.button("List pull requests", use_container_width=True)
+            if list_clicked:
+                try:
+                    parsed_repo = parse_repo_url(repo_url)
+                    with st.spinner("Fetching pull requests…"):
+                        prs = list_repo_pull_requests(repo_url, state=pr_state, limit=50)
+                    st.session_state["rd_repo_key"] = f"{parsed_repo['owner']}/{parsed_repo['repo']}"
+                    st.session_state["rd_repo_url"] = repo_url.strip()
+                    st.session_state["rd_repo_prs"] = prs
+                    st.session_state["rd_selected_pr_url"] = ""
+                except (ValueError, RuntimeError) as exc:
+                    st.error(str(exc))
+            cached_prs = st.session_state.get("rd_repo_prs") or []
+            cached_key = st.session_state.get("rd_repo_key") or ""
+            if cached_prs:
+                st.caption(f"{len(cached_prs)} PR(s) in {cached_key}")
+                labels = [_pr_option_label(pr) for pr in cached_prs]
+                chosen = st.selectbox("Select a pull request", labels, index=0)
+                selected = cached_prs[labels.index(chosen)]
+                pr_url = selected["html_url"]
+                st.session_state["rd_selected_pr_url"] = pr_url
+                st.caption(pr_url)
+            elif st.session_state.get("rd_repo_prs") is not None:
+                st.info("No pull requests found for that filter.")
+            else:
+                st.caption("Enter a repo URL, then list PRs to choose one.")
         post_to_github = st.checkbox("Post comments to GitHub (write)", value=False)
     st.markdown("---")
     st.markdown('<div class="rd-panel-label">Review controls</div>', unsafe_allow_html=True)
@@ -163,10 +232,14 @@ fixture_meta = json.loads((ROOT / "fixtures" / "sample_pr" / "meta.json").read_t
 
 if run_clicked:
     selected_url = None
-    if pr_source == "GitHub PR URL":
+    if pr_source == "GitHub":
+        candidate = (pr_url or st.session_state.get("rd_selected_pr_url") or "").strip()
+        if not candidate:
+            st.error("Select a pull request (list PRs from a repo, or paste a PR URL).")
+            st.stop()
         try:
-            parse_pr_url(pr_url)
-            selected_url = pr_url.strip()
+            parse_pr_url(candidate)
+            selected_url = candidate
         except ValueError as exc:
             st.error(str(exc))
             st.stop()

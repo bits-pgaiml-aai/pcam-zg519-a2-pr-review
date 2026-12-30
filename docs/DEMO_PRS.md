@@ -1,6 +1,6 @@
 # Demo pull requests for live review
 
-Use these in the Streamlit sidebar under **GitHub PR URL**.
+Use these in the Streamlit sidebar under **GitHub** → **PR URL**, or list them from the repo URL.
 
 ## Mixed add / modify / delete (preferred)
 

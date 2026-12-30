@@ -20,6 +20,10 @@ PR_URL_RE = re.compile(
     r"^https?://github\.com/(?P<owner>[^/]+)/(?P<repo>[^/]+)/pull/(?P<number>\d+)/?(?:#.*)?$",
     re.I,
 )
+REPO_URL_RE = re.compile(
+    r"^(?:https?://github\.com/)?(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+?)(?:\.git)?/?$",
+    re.I,
+)
 API_ROOT = "https://api.github.com"
 
 
@@ -30,6 +34,57 @@ def parse_pr_url(url: str) -> dict[str, str]:
             "PR URL must look like https://github.com/<owner>/<repo>/pull/<number>"
         )
     return match.groupdict()
+
+
+def parse_repo_url(url: str) -> dict[str, str]:
+    raw = (url or "").strip()
+    if not raw:
+        raise ValueError(
+            "Repo URL must look like https://github.com/<owner>/<repo> or <owner>/<repo>"
+        )
+    if "/pull/" in raw.lower():
+        raise ValueError("That looks like a PR URL — use PR URL mode, or paste the repo only")
+    cleaned = raw.split("?", 1)[0].split("#", 1)[0].rstrip("/")
+    match = REPO_URL_RE.match(cleaned)
+    if not match:
+        raise ValueError(
+            "Repo URL must look like https://github.com/<owner>/<repo> or <owner>/<repo>"
+        )
+    return match.groupdict()
+
+
+def list_repo_pull_requests(
+    repo_url: str,
+    *,
+    state: str = "open",
+    limit: int = 50,
+) -> list[dict[str, Any]]:
+    parsed = parse_repo_url(repo_url)
+    owner = parsed["owner"]
+    repo = parsed["repo"]
+    pull_state = state if state in {"open", "closed", "all"} else "open"
+    path = (
+        f"repos/{owner}/{repo}/pulls"
+        f"?state={pull_state}&per_page=100&sort=updated&direction=desc"
+    )
+    items = _api_json_paginated(path)[: max(1, limit)]
+    results: list[dict[str, Any]] = []
+    for item in items:
+        results.append(
+            {
+                "number": int(item["number"]),
+                "title": item.get("title") or "",
+                "state": item.get("state") or "open",
+                "draft": bool(item.get("draft")),
+                "user": (item.get("user") or {}).get("login") or "",
+                "html_url": item.get("html_url")
+                or f"https://github.com/{owner}/{repo}/pull/{item['number']}",
+                "updated_at": item.get("updated_at") or "",
+                "head": ((item.get("head") or {}).get("ref")) or "",
+                "base": ((item.get("base") or {}).get("ref")) or "",
+            }
+        )
+    return results
 
 
 def github_token() -> str | None:
