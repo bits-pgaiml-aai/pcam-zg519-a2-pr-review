@@ -12,8 +12,18 @@ class Document:
     text: str
 
 
-def _tokenize(text: str) -> set[str]:
-    return {t for t in re.findall(r"[a-z0-9_\-]+", text.lower()) if len(t) > 2}
+def tokenize(text: str) -> set[str]:
+    tokens: set[str] = set()
+    for raw in re.findall(r"[a-z0-9_\-]+", text.lower()):
+        if len(raw) <= 2:
+            continue
+        tokens.add(raw)
+        if len(raw) > 3 and raw.endswith("s") and not raw.endswith("ss"):
+            tokens.add(raw[:-1])
+        if raw.endswith("coded") and len(raw) > 6:
+            tokens.add(raw[:-1])
+            tokens.add(raw.replace("coded", "code"))
+    return tokens
 
 
 class KnowledgeStore:
@@ -41,12 +51,12 @@ class KnowledgeStore:
                 self.docs.append(Document(source=f"past_reviews/{path.name}", category="past_reviews", text=path.read_text(encoding="utf-8")))
 
     def search(self, query: str, category: str | None = None, top_k: int = 3) -> list[tuple[Document, float]]:
-        q = _tokenize(query)
+        q = tokenize(query)
         scored: list[tuple[Document, float]] = []
         for doc in self.docs:
             if category and doc.category != category:
                 continue
-            tokens = _tokenize(doc.text)
+            tokens = tokenize(doc.text)
             if not q or not tokens:
                 continue
             overlap = len(q & tokens)

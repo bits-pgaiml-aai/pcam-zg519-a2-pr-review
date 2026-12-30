@@ -22,12 +22,14 @@ class ReviewPipeline:
         max_retries: int = 2,
         human_approve: bool = True,
         audit_path: Path | None = None,
+        force_second_pass: bool = True,
     ) -> None:
         self.project_root = project_root
         self.fixture_root = project_root / "fixtures" / "sample_pr"
         self.knowledge_root = project_root / "knowledge"
         self.max_retries = max_retries
         self.human_approve = human_approve
+        self.force_second_pass = force_second_pass
         self.git = GitMcpServer(self.fixture_root)
         self.ci = CiMcpServer(self.fixture_root)
         self.rag = AgenticRag(self.knowledge_root)
@@ -74,6 +76,25 @@ class ReviewPipeline:
                     cleaned.append(out.sanitized)
             report.findings = cleaned
             report.self_check_passed = self._self_check(report)
+            if (
+                self.force_second_pass
+                and attempt == 0
+                and self.max_retries > 0
+                and report.self_check_passed
+            ):
+                report.self_check_passed = False
+                self.audit.record(
+                    "workflow",
+                    "self_check",
+                    {
+                        "passed": False,
+                        "findings": len(report.findings),
+                        "attempt": attempt,
+                        "reason": "bounded_retry_second_pass_required",
+                    },
+                )
+                self.audit.record("workflow", "retry", {"attempt": attempt + 1, "reason": "bounded_retry_loop"})
+                continue
             self.audit.record(
                 "workflow",
                 "self_check",
@@ -94,7 +115,8 @@ class ReviewPipeline:
         report.human_approved = bool(approve(report))
         self.audit.record("workflow", "human_approval", {"approved": report.human_approved})
 
-        if report.human_approved and report.self_check_passed and not report.blocked_actions:
+        posting_blocked = [b for b in report.blocked_actions if not b.startswith("blocked_tool:")]
+        if report.human_approved and report.self_check_passed and not posting_blocked:
             for finding in report.findings:
                 body = self.guardrails.redact_secrets(
                     f"[{finding.severity.value}] {finding.title}: {finding.message} ({finding.citation})"

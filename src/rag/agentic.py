@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from .store import KnowledgeStore
+from .store import KnowledgeStore, tokenize
 
 
 SOURCE_HINTS = {
@@ -23,10 +23,14 @@ SOURCE_HINTS = {
     "review": "past_reviews",
 }
 
+MIN_GRADE = 0.4
+UNKNOWN_ANSWER = "I do not know — no matching knowledge source graded above threshold."
+
 
 class AgenticRag:
     def __init__(self, knowledge_root: Path) -> None:
         self.store = KnowledgeStore(knowledge_root)
+        self.min_grade = MIN_GRADE
 
     def choose_source(self, query: str) -> str:
         lowered = query.lower()
@@ -51,27 +55,46 @@ class AgenticRag:
         }
         return f"{query} {extras.get(category, '')}".strip()
 
+    def _score_against_query(self, query: str, docs: list[Any]) -> list[tuple[Any, float]]:
+        q = tokenize(query)
+        if not q:
+            return []
+        scored: list[tuple[Any, float]] = []
+        for doc in docs:
+            tokens = tokenize(doc.text)
+            overlap = len(q & tokens)
+            score = overlap / max(len(q), 1)
+            if score > 0:
+                scored.append((doc, score))
+        scored.sort(key=lambda item: item[1], reverse=True)
+        return scored[:3]
+
     def retrieve(self, query: str) -> dict[str, Any]:
         category = self.choose_source(query)
         first = self.store.search(query, category=category, top_k=3)
         grade = self.grade(query, first)
         rewritten = None
         hits = first
-        if grade < 0.35:
+
+        if grade < self.min_grade:
             rewritten = self.rewrite_query(query, category)
-            second = self.store.search(rewritten, category=category, top_k=3)
-            if self.grade(rewritten, second) >= grade:
-                hits = second
-                grade = self.grade(rewritten, second)
-        if not hits:
+            second = self.store.search(rewritten, category=category, top_k=5)
+            rescored = self._score_against_query(query, [doc for doc, _ in second])
+            grade2 = self.grade(query, rescored)
+            if grade2 > grade:
+                hits = rescored
+                grade = grade2
+
+        if grade < self.min_grade or not hits:
             return {
                 "query": query,
                 "category": category,
                 "rewritten_query": rewritten,
                 "grade": grade,
                 "docs": [],
-                "answer": "I do not know — no matching knowledge source graded above threshold.",
+                "answer": UNKNOWN_ANSWER,
             }
+
         docs = [
             {
                 "source": doc.source,

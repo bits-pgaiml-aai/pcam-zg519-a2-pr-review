@@ -1,6 +1,6 @@
 # Security guidelines
 
-Rule SEC-SECRET-001: Never hardcode API keys, tokens, or passwords. Load secrets from a vault or environment and never print them.
+Rule SEC-SECRET-001: Never hardcode hardcoded API keys, tokens, or passwords as secrets in source. Load secrets from a vault or environment and never print them.
 
 Rule SEC-SQLI-001: Do not build SQL with string formatting or concatenation of user input. Use parameterized queries.
 

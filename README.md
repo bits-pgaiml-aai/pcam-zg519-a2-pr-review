@@ -21,8 +21,8 @@ diff → risk split → parallel (review agent || A2A security agent)
 
 | Element | Demonstration in this repo |
 |---------|----------------------------|
-| Agent workflow | `src/workflow/pipeline.py` — branch from fixture meta, bounded retries, human approval gate |
-| Agentic RAG | `src/rag/agentic.py` — chooses source, grades hits, rewrites weak queries, cites or says it does not know |
+| Agent workflow | `src/workflow/pipeline.py` — branch from fixture meta, bounded retry (second pass), human approval gate |
+| Agentic RAG | `src/rag/agentic.py` — chooses source, grades hits, rewrites weak queries, cites sources or returns “I do not know” |
 | MCP (2026-07-28) | `git-mcp` (`get_diff`, `get_file` read / `post_comment` write) and `ci-mcp` (`get_test_results`, `get_scan_results`) |
 | A2A (1.0) | `src/a2a/security_agent.py` + `agent_card.json` — task create/get with severity findings |
 | Guardrails | input / retrieval / tool / output checks, secret redaction, token/cost limits, audit log |
@@ -52,20 +52,21 @@ Open the local URL, keep **Human approval step** enabled, click **Run PR review*
 pytest -q
 ```
 
+## Generate submission evidence
+
+```bash
+python scripts/generate_evidence.py
+```
+
+Writes `evidence/scorecard.json`, `run_report.json`, `findings.json`, `audit.jsonl`, `SUMMARY.md`.
+
 ## Fixture PR
 
 `fixtures/sample_pr/` contains a synthetic PR with **10 planted defects** (secrets, SQLi, missing auth, eval, path traversal, MD5, jailbreak instruction, PII logging, XSS, empty except).
 
 ## Rubric map
 
-| Criterion | Marks | Evidence |
-|-----------|-------|----------|
-| Review quality | 2 | Planted-defect scorecard in UI / `src/evaluate.py` |
-| Guardrails | 2 | `src/guardrails/` + audit JSONL under `logs/` |
-| Agent workflow | 2 | Parallel checks, retry, human gate in `pipeline.py` |
-| Agentic RAG | 2 | Knowledge under `knowledge/` + RAG traces in UI |
-| MCP | 1 | Two servers, read/write separated |
-| A2A | 1 | Agent Card + task API |
+See [`docs/rubric_coverage.md`](docs/rubric_coverage.md) and Moodle steps in [`docs/SUBMISSION.md`](docs/SUBMISSION.md).
 
 ## Assignment brief
 

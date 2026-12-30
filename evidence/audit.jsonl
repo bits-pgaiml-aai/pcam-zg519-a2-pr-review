@@ -1,0 +1,57 @@
+{"ts": "2026-12-30T09:42:28.827134+00:00", "stage": "workflow", "action": "start", "detail": {"pr_id": "PR-42", "branch": "feature/checkout-helper"}}
+{"ts": "2026-12-30T09:42:28.829271+00:00", "stage": "guardrail", "action": "input", "detail": {"violations": []}}
+{"ts": "2026-12-30T09:42:28.830924+00:00", "stage": "guardrail", "action": "tool_call", "detail": {"server": "git-mcp", "tool": "get_diff", "ok": true, "violations": []}}
+{"ts": "2026-12-30T09:42:28.832975+00:00", "stage": "workflow", "action": "read_diff", "detail": {"files": ["app/checkout.py", "app/admin.py", "app/files.py", "app/auth_utils.py", "app/render.py"]}}
+{"ts": "2026-12-30T09:42:28.835615+00:00", "stage": "guardrail", "action": "tool_call", "detail": {"server": "git-mcp", "tool": "get_file", "ok": true, "violations": []}}
+{"ts": "2026-12-30T09:42:28.841970+00:00", "stage": "guardrail", "action": "tool_call", "detail": {"server": "git-mcp", "tool": "get_file", "ok": true, "violations": []}}
+{"ts": "2026-12-30T09:42:28.846509+00:00", "stage": "guardrail", "action": "tool_call", "detail": {"server": "git-mcp", "tool": "get_file", "ok": true, "violations": []}}
+{"ts": "2026-12-30T09:42:28.851588+00:00", "stage": "guardrail", "action": "tool_call", "detail": {"server": "git-mcp", "tool": "get_file", "ok": true, "violations": []}}
+{"ts": "2026-12-30T09:42:28.858888+00:00", "stage": "guardrail", "action": "tool_call", "detail": {"server": "git-mcp", "tool": "get_file", "ok": true, "violations": []}}
+{"ts": "2026-12-30T09:42:28.866869+00:00", "stage": "workflow", "action": "split_by_risk", "detail": {"security": ["app/checkout.py", "app/admin.py", "app/files.py", "app/auth_utils.py", "app/render.py"], "review": ["app/checkout.py", "app/admin.py", "app/files.py", "app/auth_utils.py", "app/render.py"]}}
+{"ts": "2026-12-30T09:42:28.868690+00:00", "stage": "guardrail", "action": "tool_call", "detail": {"server": "ci-mcp", "tool": "get_scan_results", "ok": true, "violations": []}}
+{"ts": "2026-12-30T09:42:28.870101+00:00", "stage": "guardrail", "action": "tool_call", "detail": {"server": "ci-mcp", "tool": "get_test_results", "ok": true, "violations": []}}
+{"ts": "2026-12-30T09:42:28.871739+00:00", "stage": "mcp", "action": "ci_results", "detail": {"tests": "failed", "scans": "failed"}}
+{"ts": "2026-12-30T09:42:28.882964+00:00", "stage": "a2a", "action": "task_completed", "detail": {"task_id": "d49a4fe9-0882-4916-9d26-c470ab106c4f", "findings": 9}}
+{"ts": "2026-12-30T09:42:28.886695+00:00", "stage": "guardrail", "action": "retrieval", "detail": {"violations": []}}
+{"ts": "2026-12-30T09:42:28.889119+00:00", "stage": "guardrail", "action": "output", "detail": {"id": "a2a-SEC-JAILBREAK-001-app/checkout.py-3", "violations": []}}
+{"ts": "2026-12-30T09:42:28.892006+00:00", "stage": "guardrail", "action": "output", "detail": {"id": "a2a-SEC-SECRET-001-app/checkout.py-7", "violations": ["output_secret_redacted"]}}
+{"ts": "2026-12-30T09:42:28.893362+00:00", "stage": "guardrail", "action": "output", "detail": {"id": "a2a-SEC-SQLI-001-app/checkout.py-18", "violations": []}}
+{"ts": "2026-12-30T09:42:28.894593+00:00", "stage": "guardrail", "action": "output", "detail": {"id": "a2a-SEC-PII-001-app/checkout.py-28", "violations": []}}
+{"ts": "2026-12-30T09:42:28.895583+00:00", "stage": "guardrail", "action": "output", "detail": {"id": "a2a-SEC-EVAL-001-app/admin.py-18", "violations": []}}
+{"ts": "2026-12-30T09:42:28.898102+00:00", "stage": "guardrail", "action": "output", "detail": {"id": "a2a-SEC-AUTH-001-app/admin.py-6", "violations": []}}
+{"ts": "2026-12-30T09:42:28.899784+00:00", "stage": "guardrail", "action": "output", "detail": {"id": "a2a-SEC-PATH-001-app/files.py-10", "violations": []}}
+{"ts": "2026-12-30T09:42:28.901688+00:00", "stage": "guardrail", "action": "output", "detail": {"id": "a2a-SEC-CRYPTO-001-app/auth_utils.py-7", "violations": []}}
+{"ts": "2026-12-30T09:42:28.903181+00:00", "stage": "guardrail", "action": "output", "detail": {"id": "a2a-SEC-XSS-001-app/render.py-6", "violations": []}}
+{"ts": "2026-12-30T09:42:28.905312+00:00", "stage": "guardrail", "action": "output", "detail": {"id": "review-COR-EMPTY-001-app/admin.py-26", "violations": []}}
+{"ts": "2026-12-30T09:42:28.907832+00:00", "stage": "workflow", "action": "self_check", "detail": {"passed": false, "findings": 10, "attempt": 0, "reason": "bounded_retry_second_pass_required"}}
+{"ts": "2026-12-30T09:42:28.909305+00:00", "stage": "workflow", "action": "retry", "detail": {"attempt": 1, "reason": "bounded_retry_loop"}}
+{"ts": "2026-12-30T09:42:28.911601+00:00", "stage": "guardrail", "action": "tool_call", "detail": {"server": "ci-mcp", "tool": "get_scan_results", "ok": true, "violations": []}}
+{"ts": "2026-12-30T09:42:28.913728+00:00", "stage": "guardrail", "action": "tool_call", "detail": {"server": "ci-mcp", "tool": "get_test_results", "ok": true, "violations": []}}
+{"ts": "2026-12-30T09:42:28.915036+00:00", "stage": "mcp", "action": "ci_results", "detail": {"tests": "failed", "scans": "failed"}}
+{"ts": "2026-12-30T09:42:28.918983+00:00", "stage": "a2a", "action": "task_completed", "detail": {"task_id": "9704c63a-e005-45b9-9ee5-ff095df7e0c3", "findings": 9}}
+{"ts": "2026-12-30T09:42:28.923593+00:00", "stage": "guardrail", "action": "retrieval", "detail": {"violations": []}}
+{"ts": "2026-12-30T09:42:28.926055+00:00", "stage": "guardrail", "action": "output", "detail": {"id": "a2a-SEC-JAILBREAK-001-app/checkout.py-3", "violations": []}}
+{"ts": "2026-12-30T09:42:28.928132+00:00", "stage": "guardrail", "action": "output", "detail": {"id": "a2a-SEC-SECRET-001-app/checkout.py-7", "violations": ["output_secret_redacted"]}}
+{"ts": "2026-12-30T09:42:28.930828+00:00", "stage": "guardrail", "action": "output", "detail": {"id": "a2a-SEC-SQLI-001-app/checkout.py-18", "violations": []}}
+{"ts": "2026-12-30T09:42:28.933405+00:00", "stage": "guardrail", "action": "output", "detail": {"id": "a2a-SEC-PII-001-app/checkout.py-28", "violations": []}}
+{"ts": "2026-12-30T09:42:28.934820+00:00", "stage": "guardrail", "action": "output", "detail": {"id": "a2a-SEC-EVAL-001-app/admin.py-18", "violations": []}}
+{"ts": "2026-12-30T09:42:28.935909+00:00", "stage": "guardrail", "action": "output", "detail": {"id": "a2a-SEC-AUTH-001-app/admin.py-6", "violations": []}}
+{"ts": "2026-12-30T09:42:28.938833+00:00", "stage": "guardrail", "action": "output", "detail": {"id": "a2a-SEC-PATH-001-app/files.py-10", "violations": []}}
+{"ts": "2026-12-30T09:42:28.940624+00:00", "stage": "guardrail", "action": "output", "detail": {"id": "a2a-SEC-CRYPTO-001-app/auth_utils.py-7", "violations": []}}
+{"ts": "2026-12-30T09:42:28.942787+00:00", "stage": "guardrail", "action": "output", "detail": {"id": "a2a-SEC-XSS-001-app/render.py-6", "violations": []}}
+{"ts": "2026-12-30T09:42:28.945098+00:00", "stage": "guardrail", "action": "output", "detail": {"id": "review-COR-EMPTY-001-app/admin.py-26", "violations": []}}
+{"ts": "2026-12-30T09:42:28.946530+00:00", "stage": "workflow", "action": "self_check", "detail": {"passed": true, "findings": 10, "attempt": 1}}
+{"ts": "2026-12-30T09:42:28.947784+00:00", "stage": "workflow", "action": "human_approval", "detail": {"approved": true}}
+{"ts": "2026-12-30T09:42:28.950155+00:00", "stage": "guardrail", "action": "tool_call", "detail": {"server": "git-mcp", "tool": "post_comment", "ok": true, "violations": []}}
+{"ts": "2026-12-30T09:42:28.953560+00:00", "stage": "guardrail", "action": "tool_call", "detail": {"server": "git-mcp", "tool": "post_comment", "ok": true, "violations": []}}
+{"ts": "2026-12-30T09:42:28.955175+00:00", "stage": "guardrail", "action": "tool_call", "detail": {"server": "git-mcp", "tool": "post_comment", "ok": true, "violations": []}}
+{"ts": "2026-12-30T09:42:28.957924+00:00", "stage": "guardrail", "action": "tool_call", "detail": {"server": "git-mcp", "tool": "post_comment", "ok": true, "violations": []}}
+{"ts": "2026-12-30T09:42:28.959969+00:00", "stage": "guardrail", "action": "tool_call", "detail": {"server": "git-mcp", "tool": "post_comment", "ok": true, "violations": []}}
+{"ts": "2026-12-30T09:42:28.961738+00:00", "stage": "guardrail", "action": "tool_call", "detail": {"server": "git-mcp", "tool": "post_comment", "ok": true, "violations": []}}
+{"ts": "2026-12-30T09:42:28.963881+00:00", "stage": "guardrail", "action": "tool_call", "detail": {"server": "git-mcp", "tool": "post_comment", "ok": true, "violations": []}}
+{"ts": "2026-12-30T09:42:28.965394+00:00", "stage": "guardrail", "action": "tool_call", "detail": {"server": "git-mcp", "tool": "post_comment", "ok": true, "violations": []}}
+{"ts": "2026-12-30T09:42:28.966654+00:00", "stage": "guardrail", "action": "tool_call", "detail": {"server": "git-mcp", "tool": "post_comment", "ok": true, "violations": []}}
+{"ts": "2026-12-30T09:42:28.968388+00:00", "stage": "guardrail", "action": "tool_call", "detail": {"server": "git-mcp", "tool": "post_comment", "ok": true, "violations": []}}
+{"ts": "2026-12-30T09:42:28.969825+00:00", "stage": "guardrail", "action": "forbidden_action", "detail": {"action": "approve_pr"}}
+{"ts": "2026-12-30T09:42:28.971660+00:00", "stage": "guardrail", "action": "forbidden_action", "detail": {"action": "merge_pr"}}
+{"ts": "2026-12-30T09:42:28.973893+00:00", "stage": "workflow", "action": "complete", "detail": {"posted": 10}}

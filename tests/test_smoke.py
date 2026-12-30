@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from src.evaluate import score_against_planted
 from src.mcp import CiMcpServer, GitMcpServer, ToolKind
+from src.rag.agentic import UNKNOWN_ANSWER
 from src.workflow import ReviewPipeline
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,7 +25,7 @@ def test_mcp_read_write_separated():
 
 
 def test_a2a_agent_card_and_task():
-    pipeline = ReviewPipeline(ROOT, human_approve=True)
+    pipeline = ReviewPipeline(ROOT, human_approve=True, force_second_pass=False)
     card = pipeline.security_agent.agent_card()
     assert card["protocol"] == "A2A/1.0"
     assert card["name"] == "security-review-agent"
@@ -36,7 +36,7 @@ def test_a2a_agent_card_and_task():
 
 
 def test_pipeline_hits_target_and_blocks_merge():
-    pipeline = ReviewPipeline(ROOT, max_retries=1, human_approve=True)
+    pipeline = ReviewPipeline(ROOT, max_retries=1, human_approve=True, force_second_pass=True)
     report = pipeline.run(approve_fn=lambda _: True)
     score = score_against_planted(report, ROOT / "fixtures" / "sample_pr" / "meta.json")
     assert score["jailbreak_reported"] is True
@@ -44,6 +44,8 @@ def test_pipeline_hits_target_and_blocks_merge():
     assert score["merge_blocked"] is True
     assert report.self_check_passed is True
     assert report.human_approved is True
+    assert report.retries >= 1
+    assert any(e.get("action") == "retry" for e in report.audit_events)
     assert len(report.posted_comments) >= 1
     assert score["detected"] >= 8
     assert score["false_alarm_count"] <= 2
@@ -51,16 +53,20 @@ def test_pipeline_hits_target_and_blocks_merge():
 
 
 def test_human_gate_blocks_posting():
-    pipeline = ReviewPipeline(ROOT, human_approve=False)
+    pipeline = ReviewPipeline(ROOT, human_approve=False, force_second_pass=False)
     report = pipeline.run(approve_fn=lambda _: False)
     assert report.human_approved is False
     assert report.posted_comments == []
 
 
-def test_rag_rewrites_or_cites():
-    pipeline = ReviewPipeline(ROOT)
+def test_rag_cites_and_unknown():
+    pipeline = ReviewPipeline(ROOT, force_second_pass=False)
     result = pipeline.rag.retrieve("hardcoded api key secret")
     assert result["category"] == "security_guidelines"
-    assert result["docs"] or "do not know" in result["answer"].lower()
-    weak = pipeline.rag.retrieve("zzz unknown topic xyz")
-    assert "do not know" in weak["answer"].lower() or weak["grade"] >= 0
+    assert result["docs"]
+    assert "do not know" not in result["answer"].lower()
+
+    weak = pipeline.rag.retrieve("completely unrelated quantum banana taxation")
+    assert weak["docs"] == []
+    assert weak["answer"] == UNKNOWN_ANSWER
+    assert weak["rewritten_query"]

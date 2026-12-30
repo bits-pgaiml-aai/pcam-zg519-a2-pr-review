@@ -19,7 +19,7 @@ st.set_page_config(
 
 st.title("PR Review and Security Assistant")
 st.caption(
-    "BITS PGAIML · PCAM ZG519 · Assignment-2 · Group 11 — "
+    "BITS PGAIML · PCAM ZG519 · Assignment-2 (individual) — "
     "Agent workflow + Agentic RAG + MCP + A2A + Guardrails"
 )
 
@@ -27,6 +27,7 @@ with st.sidebar:
     st.header("Controls")
     human_approve = st.checkbox("Human approval step", value=True)
     max_retries = st.slider("Bounded retries", 0, 3, 2)
+    force_second_pass = st.checkbox("Demonstrate bounded retry", value=True)
     show_audit = st.checkbox("Show audit log", value=True)
     run_clicked = st.button("Run PR review", type="primary", use_container_width=True)
 
@@ -50,9 +51,16 @@ with st.expander("MCP server inventory", expanded=False):
     )
 
 if run_clicked:
-    pipeline = ReviewPipeline(ROOT, max_retries=max_retries, human_approve=human_approve)
+    pipeline = ReviewPipeline(
+        ROOT,
+        max_retries=max_retries,
+        human_approve=human_approve,
+        force_second_pass=force_second_pass and max_retries > 0,
+    )
     report = pipeline.run(approve_fn=lambda _: human_approve)
     score = score_against_planted(report, ROOT / "fixtures" / "sample_pr" / "meta.json")
+    rag_known = pipeline.rag.retrieve("hardcoded api key secret")
+    rag_unknown = pipeline.rag.retrieve("completely unrelated quantum banana taxation")
 
     m1, m2, m3, m4, m5 = st.columns(5)
     m1.metric("Findings", len(report.findings))
@@ -86,7 +94,9 @@ if run_clicked:
         }
     )
 
-    st.subheader("Agentic RAG traces")
+    st.subheader("Agentic RAG")
+    st.json({"known_query": rag_known, "unknown_query": rag_unknown})
+    st.subheader("RAG traces from review")
     st.json(report.rag_traces[:5] if report.rag_traces else {"note": "No RAG traces"})
 
     if show_audit:
