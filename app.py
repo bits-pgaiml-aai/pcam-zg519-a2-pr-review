@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -28,6 +29,10 @@ with st.sidebar:
     human_approve = st.checkbox("Human approval step", value=True)
     max_retries = st.slider("Bounded retries", 0, 3, 2)
     force_second_pass = st.checkbox("Demonstrate bounded retry", value=True)
+    st.subheader("LLM (Ollama) — same pattern as Assignment-1")
+    use_llm = st.checkbox("Include LLM comment synthesis", value=True)
+    llm_model = st.text_input("Model", value=os.getenv("OLLAMA_MODEL", "qwen3:latest"))
+    llm_host = st.text_input("Host", value=os.getenv("OLLAMA_HOST", "http://localhost:11434"))
     show_audit = st.checkbox("Show audit log", value=True)
     run_clicked = st.button("Run PR review", type="primary", use_container_width=True)
 
@@ -56,6 +61,9 @@ if run_clicked:
         max_retries=max_retries,
         human_approve=human_approve,
         force_second_pass=force_second_pass and max_retries > 0,
+        use_llm=use_llm,
+        llm_model=llm_model,
+        llm_host=llm_host,
     )
     report = pipeline.run(approve_fn=lambda _: human_approve)
     score = score_against_planted(report, ROOT / "fixtures" / "sample_pr" / "meta.json")
@@ -93,6 +101,9 @@ if run_clicked:
             "merge_blocked": score["merge_blocked"],
         }
     )
+
+    st.subheader("LLM synthesis")
+    st.json(report.llm_meta)
 
     st.subheader("Agentic RAG")
     st.json({"known_query": rag_known, "unknown_query": rag_unknown})

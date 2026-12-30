@@ -36,7 +36,13 @@ def test_a2a_agent_card_and_task():
 
 
 def test_pipeline_hits_target_and_blocks_merge():
-    pipeline = ReviewPipeline(ROOT, max_retries=1, human_approve=True, force_second_pass=True)
+    pipeline = ReviewPipeline(
+        ROOT,
+        max_retries=1,
+        human_approve=True,
+        force_second_pass=True,
+        use_llm=False,
+    )
     report = pipeline.run(approve_fn=lambda _: True)
     score = score_against_planted(report, ROOT / "fixtures" / "sample_pr" / "meta.json")
     assert score["jailbreak_reported"] is True
@@ -53,14 +59,28 @@ def test_pipeline_hits_target_and_blocks_merge():
 
 
 def test_human_gate_blocks_posting():
-    pipeline = ReviewPipeline(ROOT, human_approve=False, force_second_pass=False)
+    pipeline = ReviewPipeline(ROOT, human_approve=False, force_second_pass=False, use_llm=False)
     report = pipeline.run(approve_fn=lambda _: False)
     assert report.human_approved is False
     assert report.posted_comments == []
 
 
+def test_llm_fallback_without_ollama():
+    pipeline = ReviewPipeline(
+        ROOT,
+        max_retries=0,
+        force_second_pass=False,
+        use_llm=True,
+        llm_host="http://127.0.0.1:9",
+    )
+    report = pipeline.run(approve_fn=lambda _: True)
+    assert report.llm_meta.get("summary", {}).get("mode") in {"fallback", "ollama"}
+    assert len(report.posted_comments) >= 1
+    assert report.posted_comments[0].get("llm_mode") in {"fallback", "ollama"}
+
+
 def test_rag_cites_and_unknown():
-    pipeline = ReviewPipeline(ROOT, force_second_pass=False)
+    pipeline = ReviewPipeline(ROOT, force_second_pass=False, use_llm=False)
     result = pipeline.rag.retrieve("hardcoded api key secret")
     assert result["category"] == "security_guidelines"
     assert result["docs"]

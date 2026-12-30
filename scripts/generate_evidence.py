@@ -23,6 +23,8 @@ def main() -> None:
         max_retries=2,
         human_approve=True,
         force_second_pass=True,
+        use_llm=True,
+        llm_host="http://127.0.0.1:9",
         audit_path=OUT / "audit.jsonl",
     )
     report = pipeline.run(approve_fn=lambda _: True)
@@ -57,6 +59,7 @@ def main() -> None:
         },
         "a2a_agent_card": pipeline.security_agent.agent_card(),
         "rag_examples": {"known": known, "unknown": unknown, "unknown_expected": UNKNOWN_ANSWER},
+        "llm_meta": report.llm_meta,
         "findings": [f.to_dict() for f in report.findings],
         "posted_comments": report.posted_comments,
         "audit_event_count": len(report.audit_events),
@@ -82,6 +85,8 @@ def main() -> None:
                 f"- Human approved: {report.human_approved}",
                 f"- Posted comments: {len(report.posted_comments)}",
                 f"- RAG unknown answer: `{unknown['answer']}`",
+                f"- LLM mode: `{report.llm_meta.get('summary', {}).get('mode')}` "
+                f"(model `{report.llm_meta.get('model')}`)",
                 "",
                 "Files: `scorecard.json`, `run_report.json`, `findings.json`, `audit.jsonl`.",
                 "",

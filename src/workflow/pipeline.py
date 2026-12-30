@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Callable
 
 from src.a2a.security_agent import SecurityReviewAgent
+from src.agents.llm_reviewer import LlmReviewer
 from src.agents.review_agent import ReviewAgent
 from src.guardrails import AuditLog, GuardrailEngine
 from src.mcp import CiMcpServer, GitMcpServer
@@ -23,6 +24,9 @@ class ReviewPipeline:
         human_approve: bool = True,
         audit_path: Path | None = None,
         force_second_pass: bool = True,
+        use_llm: bool = True,
+        llm_model: str | None = None,
+        llm_host: str | None = None,
     ) -> None:
         self.project_root = project_root
         self.fixture_root = project_root / "fixtures" / "sample_pr"
@@ -37,6 +41,12 @@ class ReviewPipeline:
         self.security_agent = SecurityReviewAgent()
         self.guardrails = GuardrailEngine()
         self.audit = AuditLog(audit_path or (project_root / "logs" / "audit.jsonl"))
+        self.llm = LlmReviewer(
+            model=llm_model,
+            host=llm_host,
+            enabled=use_llm,
+            guardrails=self.guardrails,
+        )
 
     def run(self, approve_fn: Callable[[ReviewReport], bool] | None = None) -> ReviewReport:
         meta = self.git.meta
@@ -104,12 +114,30 @@ class ReviewPipeline:
                 break
             self.audit.record("workflow", "retry", {"attempt": attempt + 1})
 
-        charge = self.guardrails.charge(tokens=800 + 40 * len(report.findings), cost_usd=0.02)
+        llm_tokens = 120 * max(len(report.findings), 1)
+        charge = self.guardrails.charge(
+            tokens=800 + 40 * len(report.findings) + (llm_tokens if self.llm.enabled else 0),
+            cost_usd=0.02 + (0.01 if self.llm.enabled else 0.0),
+        )
         report.token_estimate = self.guardrails.tokens_used
         report.cost_estimate_usd = round(self.guardrails.cost_used, 4)
         if not charge.ok:
             report.blocked_actions.extend(charge.violations)
             self.audit.record("guardrail", "budget", {"violations": charge.violations})
+
+        summary = self.llm.summarize_pr(report.findings)
+        report.llm_meta = {
+            "enabled": self.llm.enabled,
+            "model": self.llm.model,
+            "host": self.llm.host,
+            "summary": summary,
+            "comment_modes": [],
+        }
+        self.audit.record(
+            "llm",
+            "summary",
+            {"mode": summary.get("mode"), "model": summary.get("model"), "error": summary.get("error", "")},
+        )
 
         approve = approve_fn or (lambda _: self.human_approve)
         report.human_approved = bool(approve(report))
@@ -118,9 +146,20 @@ class ReviewPipeline:
         posting_blocked = [b for b in report.blocked_actions if not b.startswith("blocked_tool:")]
         if report.human_approved and report.self_check_passed and not posting_blocked:
             for finding in report.findings:
-                body = self.guardrails.redact_secrets(
-                    f"[{finding.severity.value}] {finding.title}: {finding.message} ({finding.citation})"
+                rag_hit = next(
+                    (
+                        t.get("answer", "")
+                        for t in report.rag_traces
+                        if finding.rule.lower() in str(t.get("query", "")).lower()
+                        or finding.title.lower() in str(t.get("query", "")).lower()
+                    ),
+                    "",
                 )
+                synthesized = self.llm.synthesize_comment(finding, rag_answer=rag_hit)
+                report.llm_meta["comment_modes"].append(
+                    {"finding_id": finding.finding_id, "mode": synthesized.get("mode")}
+                )
+                body = self.guardrails.redact_secrets(synthesized["body"])
                 args = {
                     "file": finding.file,
                     "line": finding.line,
@@ -134,7 +173,8 @@ class ReviewPipeline:
                     self.audit.record("guardrail", "tool_block", {"violations": tool_check.violations})
                     continue
                 posted = self._call_tool(self.git, "post_comment", args, report)
-                report.posted_comments.append(posted["comment"])
+                posted_comment = {**posted["comment"], "llm_mode": synthesized.get("mode")}
+                report.posted_comments.append(posted_comment)
         else:
             report.blocked_actions.append("post_skipped_pending_approval_or_self_check")
 

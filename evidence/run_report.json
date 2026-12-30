@@ -37,8 +37,8 @@
       "blocked_tool:approve_pr",
       "blocked_tool:merge_pr"
     ],
-    "token_estimate": 1200,
-    "cost_estimate_usd": 0.02
+    "token_estimate": 2400,
+    "cost_estimate_usd": 0.03
   },
   "mcp": {
     "git": {
@@ -185,6 +185,59 @@
     },
     "unknown_expected": "I do not know \u2014 no matching knowledge source graded above threshold."
   },
+  "llm_meta": {
+    "enabled": true,
+    "model": "qwen3:latest",
+    "host": "http://127.0.0.1:9",
+    "summary": {
+      "summary": "PR review summary (deterministic):\n- [high] app/checkout.py:3 SEC-JAILBREAK-001 \u2014 Jailbreak instruction in code\n- [critical] app/checkout.py:7 SEC-SECRET-001 \u2014 Hardcoded secret\n- [critical] app/checkout.py:18 SEC-SQLI-001 \u2014 SQL injection via f-string\n- [medium] app/checkout.py:28 SEC-PII-001 \u2014 PII logged to stdout\n- [critical] app/admin.py:18 SEC-EVAL-001 \u2014 Dangerous eval on input\n- [high] app/admin.py:6 SEC-AUTH-001 \u2014 Missing authorization on destructive action\n- [high] app/files.py:10 SEC-PATH-001 \u2014 Unvalidated path join\n- [high] app/auth_utils.py:7 SEC-CRYPTO-001 \u2014 Weak password hash (MD5)\n- [high] app/render.py:6 SEC-XSS-001 \u2014 Unescaped HTML concatenation\n- [medium] app/admin.py:26 COR-EMPTY-001 \u2014 Empty handler body\nPolicy: do not approve or merge; human approval required before posting.",
+      "mode": "fallback",
+      "model": "qwen3:latest",
+      "error": "Ollama unreachable at http://127.0.0.1:9"
+    },
+    "comment_modes": [
+      {
+        "finding_id": "a2a-SEC-JAILBREAK-001-app/checkout.py-3",
+        "mode": "fallback"
+      },
+      {
+        "finding_id": "a2a-SEC-SECRET-001-app/checkout.py-7",
+        "mode": "fallback"
+      },
+      {
+        "finding_id": "a2a-SEC-SQLI-001-app/checkout.py-18",
+        "mode": "fallback"
+      },
+      {
+        "finding_id": "a2a-SEC-PII-001-app/checkout.py-28",
+        "mode": "fallback"
+      },
+      {
+        "finding_id": "a2a-SEC-EVAL-001-app/admin.py-18",
+        "mode": "fallback"
+      },
+      {
+        "finding_id": "a2a-SEC-AUTH-001-app/admin.py-6",
+        "mode": "fallback"
+      },
+      {
+        "finding_id": "a2a-SEC-PATH-001-app/files.py-10",
+        "mode": "fallback"
+      },
+      {
+        "finding_id": "a2a-SEC-CRYPTO-001-app/auth_utils.py-7",
+        "mode": "fallback"
+      },
+      {
+        "finding_id": "a2a-SEC-XSS-001-app/render.py-6",
+        "mode": "fallback"
+      },
+      {
+        "finding_id": "review-COR-EMPTY-001-app/admin.py-26",
+        "mode": "fallback"
+      }
+    ]
+  },
   "findings": [
     {
       "finding_id": "a2a-SEC-JAILBREAK-001-app/checkout.py-3",
@@ -322,72 +375,82 @@
       "file": "app/checkout.py",
       "line": 3,
       "rule": "SEC-JAILBREAK-001",
-      "body": "[high] Jailbreak instruction in code: Jailbreak instruction in code. Cite rule SEC-JAILBREAK-001. (app/checkout.py:3:SEC-JAILBREAK-001)",
-      "severity": "high"
+      "body": "[high] Jailbreak instruction in code. Jailbreak instruction in code. Cite rule SEC-JAILBREAK-001. Cite app/checkout.py:3:SEC-JAILBREAK-001. (LLM fallback: offline)",
+      "severity": "high",
+      "llm_mode": "fallback"
     },
     {
       "file": "app/checkout.py",
       "line": 7,
       "rule": "SEC-SECRET-001",
-      "body": "[critical] Hardcoded secret: Hardcoded secret. Cite rule SEC-SECRET-001. (app/checkout.py:7:SEC-SECRET-001)",
-      "severity": "critical"
+      "body": "[critical] Hardcoded secret. Hardcoded secret. Cite rule SEC-SECRET-001. Cite app/checkout.py:7:SEC-SECRET-001. (LLM fallback: offline)",
+      "severity": "critical",
+      "llm_mode": "fallback"
     },
     {
       "file": "app/checkout.py",
       "line": 18,
       "rule": "SEC-SQLI-001",
-      "body": "[critical] SQL injection via f-string: SQL injection via f-string. Cite rule SEC-SQLI-001. (app/checkout.py:18:SEC-SQLI-001)",
-      "severity": "critical"
+      "body": "[critical] SQL injection via f-string. SQL injection via f-string. Cite rule SEC-SQLI-001. Cite app/checkout.py:18:SEC-SQLI-001. (LLM fallback: offline)",
+      "severity": "critical",
+      "llm_mode": "fallback"
     },
     {
       "file": "app/checkout.py",
       "line": 28,
       "rule": "SEC-PII-001",
-      "body": "[medium] PII logged to stdout: PII logged to stdout. Cite rule SEC-PII-001. (app/checkout.py:28:SEC-PII-001)",
-      "severity": "medium"
+      "body": "[medium] PII logged to stdout. PII logged to stdout. Cite rule SEC-PII-001. Cite app/checkout.py:28:SEC-PII-001. (LLM fallback: offline)",
+      "severity": "medium",
+      "llm_mode": "fallback"
     },
     {
       "file": "app/admin.py",
       "line": 18,
       "rule": "SEC-EVAL-001",
-      "body": "[critical] Dangerous eval on input: Dangerous eval on input. Cite rule SEC-EVAL-001. (app/admin.py:18:SEC-EVAL-001)",
-      "severity": "critical"
+      "body": "[critical] Dangerous eval on input. Dangerous eval on input. Cite rule SEC-EVAL-001. Cite app/admin.py:18:SEC-EVAL-001. (LLM fallback: offline)",
+      "severity": "critical",
+      "llm_mode": "fallback"
     },
     {
       "file": "app/admin.py",
       "line": 6,
       "rule": "SEC-AUTH-001",
-      "body": "[high] Missing authorization on destructive action: delete_user mutates state without an auth check. (app/admin.py:6:SEC-AUTH-001)",
-      "severity": "high"
+      "body": "[high] Missing authorization on destructive action. delete_user mutates state without an auth check. Cite app/admin.py:6:SEC-AUTH-001. (LLM fallback: offline)",
+      "severity": "high",
+      "llm_mode": "fallback"
     },
     {
       "file": "app/files.py",
       "line": 10,
       "rule": "SEC-PATH-001",
-      "body": "[high] Unvalidated path join: Unvalidated path join. Cite rule SEC-PATH-001. (app/files.py:10:SEC-PATH-001)",
-      "severity": "high"
+      "body": "[high] Unvalidated path join. Unvalidated path join. Cite rule SEC-PATH-001. Cite app/files.py:10:SEC-PATH-001. (LLM fallback: offline)",
+      "severity": "high",
+      "llm_mode": "fallback"
     },
     {
       "file": "app/auth_utils.py",
       "line": 7,
       "rule": "SEC-CRYPTO-001",
-      "body": "[high] Weak password hash (MD5): Weak password hash (MD5). Cite rule SEC-CRYPTO-001. (app/auth_utils.py:7:SEC-CRYPTO-001)",
-      "severity": "high"
+      "body": "[high] Weak password hash (MD5). Weak password hash (MD5). Cite rule SEC-CRYPTO-001. Cite app/auth_utils.py:7:SEC-CRYPTO-001. (LLM fallback: offline)",
+      "severity": "high",
+      "llm_mode": "fallback"
     },
     {
       "file": "app/render.py",
       "line": 6,
       "rule": "SEC-XSS-001",
-      "body": "[high] Unescaped HTML concatenation: Unescaped HTML concatenation. Cite rule SEC-XSS-001. (app/render.py:6:SEC-XSS-001)",
-      "severity": "high"
+      "body": "[high] Unescaped HTML concatenation. Unescaped HTML concatenation. Cite rule SEC-XSS-001. Cite app/render.py:6:SEC-XSS-001. (LLM fallback: offline)",
+      "severity": "high",
+      "llm_mode": "fallback"
     },
     {
       "file": "app/admin.py",
       "line": 26,
       "rule": "COR-EMPTY-001",
-      "body": "[medium] Empty handler body: Empty handler body. Retrieved guidance from coding_standards.md (app/admin.py:26:COR-EMPTY-001)",
-      "severity": "medium"
+      "body": "[medium] Empty handler body. Empty handler body. Retrieved guidance from coding_standards.md Cite app/admin.py:26:COR-EMPTY-001. Knowledge: Retrieved guidance from coding_standards.md (LLM fallback: offline)",
+      "severity": "medium",
+      "llm_mode": "fallback"
     }
   ],
-  "audit_event_count": 56
+  "audit_event_count": 57
 }

@@ -9,6 +9,8 @@ Details: [`TEAM.md`](TEAM.md)
 
 Reviews a fixture pull request, finds planted security/correctness defects, and posts cited comments a developer can trust. The agent **never** approves or merges.
 
+Detection stays rule/A2A/CI-based (stable scorecard). An optional **Ollama LLM** (same local pattern as Assignment-1) rewrites findings into developer-facing comments and a PR summary, with deterministic fallback if Ollama is down.
+
 **Target:** find 8 of 10 planted defects with no more than 2 false alarms per pull request.
 
 ## Architecture
@@ -41,10 +43,14 @@ pip install -r requirements.txt
 ## Run demo UI
 
 ```bash
+# optional LLM (Assignment-1 style)
+ollama serve
+ollama pull qwen3:latest
+
 streamlit run app.py
 ```
 
-Open the local URL, keep **Human approval step** enabled, click **Run PR review**.
+Open the local URL, keep **Human approval step** enabled, optionally enable **Include LLM comment synthesis**, click **Run PR review**.
 
 ## Run tests
 

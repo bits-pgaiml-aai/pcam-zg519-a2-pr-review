@@ -9,5 +9,6 @@
 - Human approved: True
 - Posted comments: 10
 - RAG unknown answer: `I do not know — no matching knowledge source graded above threshold.`
+- LLM mode: `fallback` (model `qwen3:latest`)
 
 Files: `scorecard.json`, `run_report.json`, `findings.json`, `audit.jsonl`.
