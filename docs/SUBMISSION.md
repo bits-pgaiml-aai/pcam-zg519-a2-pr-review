@@ -13,12 +13,15 @@ Individual submission (Set-2 cohort).
 
 ```bash
 python -m venv .venv
-.venv\Scripts\activate
+# Windows: .\.venv\Scripts\Activate.ps1
+# Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
 pytest -q
 python scripts/generate_evidence.py
 streamlit run app.py
 ```
+
+Platform notes: [`PLATFORM.md`](PLATFORM.md).
 
 In the UI: keep **Human approval step** on, run once, capture screenshots of scorecard + findings + audit log.
 

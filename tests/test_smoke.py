@@ -108,5 +108,6 @@ def test_parse_pr_url():
 
 def test_resolve_gh_executable():
     path = resolve_gh_executable()
-    assert path.lower().endswith("gh.exe") or path.endswith("gh")
+    name = Path(path).name.lower()
+    assert name in {"gh", "gh.exe"}
     assert Path(path).exists()

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -27,6 +28,36 @@ def parse_pr_url(url: str) -> dict[str, str]:
     return match.groupdict()
 
 
+def _windows_gh_candidates() -> list[str]:
+    candidates: list[str] = []
+    local = os.environ.get("LOCALAPPDATA", "")
+    if local:
+        winget_root = Path(local) / "Microsoft" / "WinGet" / "Packages"
+        if winget_root.exists():
+            candidates.extend(str(p) for p in winget_root.glob("GitHub.cli*/bin/gh.exe"))
+        candidates.append(str(Path(local) / "Programs" / "GitHub CLI" / "gh.exe"))
+    program_files = os.environ.get("ProgramFiles", r"C:\Program Files")
+    program_files_x86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
+    candidates.extend(
+        [
+            str(Path(program_files) / "GitHub CLI" / "gh.exe"),
+            str(Path(program_files_x86) / "GitHub CLI" / "gh.exe"),
+        ]
+    )
+    return candidates
+
+
+def _posix_gh_candidates() -> list[str]:
+    home = Path.home()
+    return [
+        "/usr/bin/gh",
+        "/usr/local/bin/gh",
+        "/opt/homebrew/bin/gh",
+        str(home / ".local" / "bin" / "gh"),
+        str(home / "bin" / "gh"),
+    ]
+
+
 @lru_cache(maxsize=1)
 def resolve_gh_executable() -> str:
     env_path = os.getenv("GH_EXE") or os.getenv("GITHUB_CLI")
@@ -36,27 +67,21 @@ def resolve_gh_executable() -> str:
     which = shutil.which("gh") or shutil.which("gh.exe")
     if which:
         candidates.append(which)
-    local = os.environ.get("LOCALAPPDATA", "")
-    if local:
-        winget_root = Path(local) / "Microsoft" / "WinGet" / "Packages"
-        if winget_root.exists():
-            candidates.extend(str(p) for p in winget_root.glob("GitHub.cli*/bin/gh.exe"))
-        candidates.append(str(Path(local) / "Programs" / "GitHub CLI" / "gh.exe"))
-    candidates.extend(
-        [
-            r"C:\Program Files\GitHub CLI\gh.exe",
-            r"C:\Program Files (x86)\GitHub CLI\gh.exe",
-        ]
-    )
+    system = platform.system().lower()
+    if system == "windows":
+        candidates.extend(_windows_gh_candidates())
+    else:
+        candidates.extend(_posix_gh_candidates())
     for candidate in candidates:
-        path = Path(candidate)
-        if path.is_file():
-            return str(path)
+        path = Path(candidate).expanduser()
+        if path.is_file() and os.access(path, os.X_OK if system != "windows" else os.F_OK):
+            return str(path.resolve())
     raise FileNotFoundError(
-        "GitHub CLI (`gh`) was not found for this Python/Streamlit process. "
-        "Install it, or set GH_EXE to the full path of gh.exe "
-        r"(example: C:\Users\<you>\AppData\Local\Microsoft\WinGet\Packages\...\bin\gh.exe), "
-        "then restart Streamlit."
+        "GitHub CLI (`gh`) was not found for this Python/Streamlit process on "
+        f"{platform.system()}. Install GitHub CLI, ensure it is on PATH, or set GH_EXE "
+        "to the full path of the `gh` binary, then restart Streamlit. "
+        "Windows example: set GH_EXE to ...\\bin\\gh.exe. "
+        "Linux/macOS example: export GH_EXE=/usr/bin/gh"
     )
 
 
@@ -69,10 +94,11 @@ def _run_gh(args: list[str]) -> subprocess.CompletedProcess[str]:
             capture_output=True,
             text=True,
             encoding="utf-8",
+            errors="replace",
         )
     except FileNotFoundError as exc:
         raise FileNotFoundError(
-            f"Failed to launch GitHub CLI at `{gh}`. Set GH_EXE to a valid gh.exe path."
+            f"Failed to launch GitHub CLI at `{gh}`. Set GH_EXE to a valid `gh` path."
         ) from exc
 
 
