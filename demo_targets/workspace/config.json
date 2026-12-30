@@ -1,5 +1,6 @@
 {
   "app": "demo-workspace",
-  "debug": false,
-  "owner": "assignment-2"
+  "debug": true,
+  "owner": "assignment-2",
+  "api_key": "sk-live-DEMO-CONFIG-SECRET"
 }
