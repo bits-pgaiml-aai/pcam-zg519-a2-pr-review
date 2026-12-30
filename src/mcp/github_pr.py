@@ -52,6 +52,7 @@ def _posix_gh_candidates() -> list[str]:
     return [
         "/usr/bin/gh",
         "/usr/local/bin/gh",
+        "/snap/bin/gh",
         "/opt/homebrew/bin/gh",
         str(home / ".local" / "bin" / "gh"),
         str(home / "bin" / "gh"),

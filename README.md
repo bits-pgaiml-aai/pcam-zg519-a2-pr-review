@@ -49,7 +49,13 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Cross-platform notes: [`docs/PLATFORM.md`](docs/PLATFORM.md).
+Cross-platform notes: [`docs/PLATFORM.md`](docs/PLATFORM.md) · Ubuntu: [`docs/UBUNTU.md`](docs/UBUNTU.md)
+
+```bash
+# Ubuntu quick start
+bash scripts/check_env.sh
+bash scripts/run_demo.sh
+```
 
 ## Run demo UI
 
