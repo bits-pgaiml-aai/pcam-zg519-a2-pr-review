@@ -1,3 +1,3 @@
-﻿# Demo workspace seed files
+﻿# Demo workspace
 
-These files exist on `main` so later demo PRs can show **modify** and **delete** diffs, not only new files.
+Mixed refactor PR: adds render helper, updates keep_me/config, removes legacy_util.

@@ -1,5 +1,6 @@
 {
-  "app": "demo-workspace",
+  "app": "demo-workspace-refactored",
   "debug": false,
-  "owner": "assignment-2"
+  "owner": "assignment-2",
+  "feature_flags": {"banner": true}
 }
