@@ -6,6 +6,9 @@ import platform
 import re
 import shutil
 import subprocess
+import urllib.error
+import urllib.parse
+import urllib.request
 from base64 import b64decode
 from functools import lru_cache
 from pathlib import Path
@@ -17,6 +20,7 @@ PR_URL_RE = re.compile(
     r"^https?://github\.com/(?P<owner>[^/]+)/(?P<repo>[^/]+)/pull/(?P<number>\d+)/?(?:#.*)?$",
     re.I,
 )
+API_ROOT = "https://api.github.com"
 
 
 def parse_pr_url(url: str) -> dict[str, str]:
@@ -26,6 +30,78 @@ def parse_pr_url(url: str) -> dict[str, str]:
             "PR URL must look like https://github.com/<owner>/<repo>/pull/<number>"
         )
     return match.groupdict()
+
+
+def github_token() -> str | None:
+    for key in ("GITHUB_TOKEN", "GH_TOKEN", "GITHUB_PAT"):
+        value = (os.getenv(key) or "").strip()
+        if value:
+            return value
+    return None
+
+
+def _api_headers(accept: str = "application/vnd.github+json", token: str | None = None) -> dict[str, str]:
+    headers = {
+        "Accept": accept,
+        "User-Agent": "pcam-zg519-a2-pr-review",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    auth = token if token is not None else github_token()
+    if auth:
+        headers["Authorization"] = f"Bearer {auth}"
+    return headers
+
+
+def _api_request(
+    path: str,
+    *,
+    method: str = "GET",
+    accept: str = "application/vnd.github+json",
+    data: dict[str, Any] | None = None,
+    token: str | None = None,
+) -> tuple[int, str, dict[str, str]]:
+    url = path if path.startswith("http") else f"{API_ROOT}/{path.lstrip('/')}"
+    body = None if data is None else json.dumps(data).encode("utf-8")
+    headers = _api_headers(accept=accept, token=token)
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=body, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            return resp.status, raw, {k.lower(): v for k, v in resp.headers.items()}
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"GitHub API HTTP {exc.code}: {raw[:300]}") from exc
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"GitHub API unreachable: {exc}") from exc
+
+
+def _api_json(path: str, **kwargs: Any) -> Any:
+    _status, raw, _headers = _api_request(path, **kwargs)
+    return json.loads(raw) if raw.strip() else {}
+
+
+def _api_json_paginated(path: str) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    next_path: str | None = path if path.startswith("http") else f"{API_ROOT}/{path.lstrip('/')}"
+    while next_path:
+        parsed = urllib.parse.urlparse(next_path)
+        request_path = next_path
+        status, raw, headers = _api_request(request_path)
+        chunk = json.loads(raw) if raw.strip() else []
+        if isinstance(chunk, dict):
+            chunk = [chunk]
+        items.extend(chunk)
+        next_path = None
+        link = headers.get("link", "")
+        for part in link.split(","):
+            if 'rel="next"' in part:
+                next_path = part[part.find("<") + 1 : part.find(">")].strip()
+                break
+        if not link and parsed.query and "page=" not in parsed.query and len(chunk) >= 100:
+            next_path = None
+    return items
 
 
 def _windows_gh_candidates() -> list[str]:
@@ -78,29 +154,22 @@ def resolve_gh_executable() -> str:
         if path.is_file() and os.access(path, os.X_OK if system != "windows" else os.F_OK):
             return str(path.resolve())
     raise FileNotFoundError(
-        "GitHub CLI (`gh`) was not found for this Python/Streamlit process on "
-        f"{platform.system()}. Install GitHub CLI, ensure it is on PATH, or set GH_EXE "
-        "to the full path of the `gh` binary, then restart Streamlit. "
-        "Windows example: set GH_EXE to ...\\bin\\gh.exe. "
-        "Linux/macOS example: export GH_EXE=/usr/bin/gh"
+        "GitHub CLI (`gh`) was not found. Live PR URL mode can still use the GitHub REST API "
+        "without gh for public repos (optional GITHUB_TOKEN). "
+        f"OS={platform.system()}"
     )
 
 
 def _run_gh(args: list[str]) -> subprocess.CompletedProcess[str]:
     gh = resolve_gh_executable()
-    try:
-        return subprocess.run(
-            [gh, *args],
-            check=False,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
-    except FileNotFoundError as exc:
-        raise FileNotFoundError(
-            f"Failed to launch GitHub CLI at `{gh}`. Set GH_EXE to a valid `gh` path."
-        ) from exc
+    return subprocess.run(
+        [gh, *args],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
 
 
 def _gh_json(args: list[str]) -> Any:
@@ -110,14 +179,6 @@ def _gh_json(args: list[str]) -> Any:
         raise RuntimeError(err)
     text = completed.stdout.strip()
     return json.loads(text) if text else {}
-
-
-def _gh_text(args: list[str]) -> str:
-    completed = _run_gh(args)
-    if completed.returncode != 0:
-        err = (completed.stderr or completed.stdout or "gh failed").strip()
-        raise RuntimeError(err)
-    return completed.stdout
 
 
 class GitHubPrMcpServer(McpServerBase):
@@ -131,6 +192,7 @@ class GitHubPrMcpServer(McpServerBase):
         self.number = int(parsed["number"])
         self.pr_url = f"https://github.com/{self.owner}/{self.repo}/pull/{self.number}"
         self.post_to_github = post_to_github
+        self.transport = "api"
         self.comments: list[dict[str, Any]] = []
         self.files: dict[str, str] = {}
         self.file_changes: list[dict[str, Any]] = []
@@ -164,7 +226,31 @@ class GitHubPrMcpServer(McpServerBase):
         )
 
     def _load(self) -> None:
-        pr = _gh_json(["api", f"repos/{self.owner}/{self.repo}/pulls/{self.number}"])
+        try:
+            self._load_via_api()
+            self.transport = "api"
+        except Exception as api_exc:  # noqa: BLE001
+            try:
+                self._load_via_gh()
+                self.transport = "gh"
+            except Exception as gh_exc:  # noqa: BLE001
+                raise RuntimeError(
+                    "Could not load GitHub PR without working API access or gh. "
+                    f"API error: {api_exc}. gh error: {gh_exc}. "
+                    "For public repos, ensure network access to api.github.com. "
+                    "Optional: set GITHUB_TOKEN. Or install/authenticate gh."
+                ) from gh_exc
+        self.meta["transport"] = self.transport
+        self.meta["file_changes"] = self.file_changes
+        self.meta["change_summary"] = {
+            "added": sum(1 for c in self.file_changes if c["status"] == "added"),
+            "modified": sum(1 for c in self.file_changes if c["status"] == "modified"),
+            "removed": sum(1 for c in self.file_changes if c["status"] == "removed"),
+            "renamed": sum(1 for c in self.file_changes if c["status"] == "renamed"),
+            "total": len(self.file_changes),
+        }
+
+    def _apply_pr_meta(self, pr: dict[str, Any]) -> None:
         self.head_sha = pr["head"]["sha"]
         self.meta = {
             "pr_id": f"PR-{self.number}",
@@ -175,9 +261,51 @@ class GitHubPrMcpServer(McpServerBase):
             "html_url": pr.get("html_url") or self.pr_url,
             "source": "github",
         }
-        self.diff = _gh_text(
+
+    def _ingest_files(self, files: list[dict[str, Any]]) -> None:
+        self.file_changes = []
+        self.files = {}
+        for item in files:
+            path = item.get("filename")
+            if not path:
+                continue
+            status = item.get("status") or "modified"
+            self.file_changes.append(
+                {
+                    "path": path,
+                    "status": status,
+                    "additions": item.get("additions", 0),
+                    "deletions": item.get("deletions", 0),
+                }
+            )
+            if status == "removed":
+                continue
+            content = self._fetch_file(path)
+            if content is not None:
+                self.files[path] = content
+
+    def _load_via_api(self) -> None:
+        pr = _api_json(f"repos/{self.owner}/{self.repo}/pulls/{self.number}")
+        self._apply_pr_meta(pr)
+        _status, diff_text, _headers = _api_request(
+            f"repos/{self.owner}/{self.repo}/pulls/{self.number}",
+            accept="application/vnd.github.v3.diff",
+        )
+        self.diff = diff_text
+        files = _api_json_paginated(
+            f"repos/{self.owner}/{self.repo}/pulls/{self.number}/files?per_page=100"
+        )
+        self._ingest_files(files)
+
+    def _load_via_gh(self) -> None:
+        pr = _gh_json(["api", f"repos/{self.owner}/{self.repo}/pulls/{self.number}"])
+        self._apply_pr_meta(pr)
+        completed = _run_gh(
             ["pr", "diff", str(self.number), "-R", f"{self.owner}/{self.repo}"]
         )
+        if completed.returncode != 0:
+            raise RuntimeError((completed.stderr or completed.stdout or "gh pr diff failed").strip())
+        self.diff = completed.stdout
         files = _gh_json(
             [
                 "api",
@@ -187,42 +315,24 @@ class GitHubPrMcpServer(McpServerBase):
         )
         if isinstance(files, dict):
             files = [files]
-        for item in files:
-            path = item.get("filename")
-            if not path:
-                continue
-            status = item.get("status") or "modified"
-            change = {
-                "path": path,
-                "status": status,
-                "additions": item.get("additions", 0),
-                "deletions": item.get("deletions", 0),
-            }
-            self.file_changes.append(change)
-            if status == "removed":
-                continue
-            content = self._fetch_file(path)
-            if content is not None:
-                self.files[path] = content
-        self.meta["file_changes"] = self.file_changes
-        self.meta["change_summary"] = {
-            "added": sum(1 for c in self.file_changes if c["status"] == "added"),
-            "modified": sum(1 for c in self.file_changes if c["status"] == "modified"),
-            "removed": sum(1 for c in self.file_changes if c["status"] == "removed"),
-            "renamed": sum(1 for c in self.file_changes if c["status"] == "renamed"),
-            "total": len(self.file_changes),
-        }
+        self._ingest_files(files)
 
     def _fetch_file(self, path: str) -> str | None:
+        encoded = "/".join(urllib.parse.quote(part) for part in path.split("/"))
         try:
-            payload = _gh_json(
-                [
-                    "api",
-                    f"repos/{self.owner}/{self.repo}/contents/{path}?ref={self.head_sha}",
-                ]
+            payload = _api_json(
+                f"repos/{self.owner}/{self.repo}/contents/{encoded}?ref={self.head_sha}"
             )
         except RuntimeError:
-            return None
+            try:
+                payload = _gh_json(
+                    [
+                        "api",
+                        f"repos/{self.owner}/{self.repo}/contents/{path}?ref={self.head_sha}",
+                    ]
+                )
+            except Exception:  # noqa: BLE001
+                return None
         if isinstance(payload, list):
             return None
         if payload.get("encoding") == "base64" and payload.get("content"):
@@ -260,35 +370,31 @@ class GitHubPrMcpServer(McpServerBase):
             "posted_to_github": False,
         }
         if self.post_to_github:
+            token = github_token()
+            if not token:
+                raise RuntimeError(
+                    "Posting to GitHub requires GITHUB_TOKEN (or GH_TOKEN) with pull-request write access. "
+                    "Local comments still work when posting is disabled."
+                )
             try:
-                created = _gh_json(
-                    [
-                        "api",
-                        "--method",
-                        "POST",
-                        f"repos/{self.owner}/{self.repo}/pulls/{self.number}/comments",
-                        "-f",
-                        f"body={body}",
-                        "-f",
-                        f"commit_id={self.head_sha}",
-                        "-f",
-                        f"path={file}",
-                        "-F",
-                        f"line={int(line)}",
-                        "-f",
-                        "side=RIGHT",
-                    ]
+                created = _api_json(
+                    f"repos/{self.owner}/{self.repo}/pulls/{self.number}/comments",
+                    method="POST",
+                    data={
+                        "body": body,
+                        "commit_id": self.head_sha,
+                        "path": file,
+                        "line": int(line),
+                        "side": "RIGHT",
+                    },
+                    token=token,
                 )
             except RuntimeError:
-                created = _gh_json(
-                    [
-                        "api",
-                        "--method",
-                        "POST",
-                        f"repos/{self.owner}/{self.repo}/issues/{self.number}/comments",
-                        "-f",
-                        f"body=**[{severity}] {file}:{line} ({rule})**\n\n{body}",
-                    ]
+                created = _api_json(
+                    f"repos/{self.owner}/{self.repo}/issues/{self.number}/comments",
+                    method="POST",
+                    data={"body": f"**[{severity}] {file}:{line} ({rule})**\n\n{body}"},
+                    token=token,
                 )
             comment["posted_to_github"] = True
             comment["github_response_id"] = created.get("id")

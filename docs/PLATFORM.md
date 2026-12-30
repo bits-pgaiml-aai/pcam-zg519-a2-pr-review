@@ -1,13 +1,14 @@
 # Windows, Ubuntu/Linux, and macOS support
 
-Same Python codebase on all platforms. Prefer **Fixture PR-42** for Moodle scoring (no `gh` required).
+Same Python codebase on all platforms. Prefer **Fixture PR-42** for Moodle scoring (fully offline). Live GitHub PR URLs use the REST API (`api.github.com`) — **no `gh` required** for public PRs.
 
 ## Shared requirements
 
 - Python 3.10+
 - `pip install -r requirements.txt`
 - Optional: Ollama for LLM comment synthesis
-- Optional: GitHub CLI (`gh`) for GitHub PR URL mode
+- Optional: `GITHUB_TOKEN` (rate limits / private repos / posting comments)
+- Optional: GitHub CLI (`gh`) as fallback if API load fails
 
 ## Ubuntu (detailed)
 

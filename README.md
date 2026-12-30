@@ -36,12 +36,31 @@ diff → risk split → parallel (review agent || A2A security agent)
 | Tool | Required for | Notes |
 |------|----------------|-------|
 | Python 3.10+ | Always | Fixture demo + Streamlit UI |
-| GitHub CLI (`gh`) | **GitHub PR URL** mode | Install + authenticate below |
+| Network to `api.github.com` | **GitHub PR URL** mode | Uses GitHub REST API (no `gh` required for public PRs) |
+| `GITHUB_TOKEN` (optional) | Higher API rate limit / posting comments | Fine-grained or classic PAT |
+| GitHub CLI (`gh`) (optional) | Fallback transport | Used only if API load fails |
 | Ollama (optional) | LLM comment synthesis | Falls back if missing |
 
-Fixture **PR-42** works without `gh`. Live GitHub PR review needs `gh`.
+Fixture **PR-42** works fully offline (no `gh`, no token).  
+Live **GitHub PR URL** mode works **without `gh`** via the GitHub REST API for public repos.
 
-### Install GitHub CLI (`gh`)
+### GitHub PR URL mode without `gh`
+
+```powershell
+# optional but recommended for rate limits / private repos / posting comments
+$env:GITHUB_TOKEN = "ghp_your_token_here"
+streamlit run app.py
+```
+
+```bash
+# Linux / macOS
+export GITHUB_TOKEN=ghp_your_token_here   # optional for public read
+streamlit run app.py
+```
+
+Public demo PRs on this repo can be reviewed with no token and no `gh` (subject to GitHub anonymous rate limits).
+
+### Optional: Install GitHub CLI (`gh`) fallback
 
 Official docs: https://github.com/cli/cli#installation
 
@@ -138,10 +157,10 @@ Open the local URL, keep **Human approval step** enabled, optionally enable **In
 
 ### Review a GitHub PR URL
 
-1. Install and authenticate `gh` (see **Prerequisites** above).
+1. Ensure network access to `api.github.com` (optional `GITHUB_TOKEN`; `gh` not required).
 2. In the sidebar choose **GitHub PR URL** and paste e.g.  
    `https://github.com/bits-pgaiml-aai/pcam-zg519-a2-pr-review/pull/4`
-3. Comments stay local unless you enable **Post comments to GitHub**.
+3. Comments stay local unless you enable **Post comments to GitHub** (needs `GITHUB_TOKEN`).
 
 ## Run tests
 

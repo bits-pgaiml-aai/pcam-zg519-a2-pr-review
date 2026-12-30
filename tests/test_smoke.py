@@ -107,7 +107,22 @@ def test_parse_pr_url():
 
 
 def test_resolve_gh_executable():
-    path = resolve_gh_executable()
+    try:
+        path = resolve_gh_executable()
+    except FileNotFoundError:
+        pytest.skip("gh not installed — API transport covers live PRs without gh")
     name = Path(path).name.lower()
     assert name in {"gh", "gh.exe"}
     assert Path(path).exists()
+
+
+def test_github_pr_loads_via_api_without_gh_dependency():
+    from src.mcp.github_pr import GitHubPrMcpServer
+
+    server = GitHubPrMcpServer(
+        "https://github.com/bits-pgaiml-aai/pcam-zg519-a2-pr-review/pull/4"
+    )
+    assert server.meta["pr_id"] == "PR-4"
+    assert server.meta.get("change_summary", {}).get("total", 0) >= 1
+    assert server.transport in {"api", "gh"}
+    assert server.get_diff()["diff"]

@@ -9,7 +9,7 @@ sudo apt update
 sudo apt install -y python3 python3-venv python3-pip git curl
 ```
 
-### Optional: GitHub CLI (only for GitHub PR URL mode)
+### Optional: GitHub CLI (fallback only — live PRs use REST API by default)
 
 ```bash
 # Official GitHub CLI apt repo (recommended)
