@@ -6,7 +6,7 @@ import pytest
 
 from src.evaluate import score_against_planted
 from src.mcp import CiMcpServer, GitMcpServer, ToolKind
-from src.mcp.github_pr import parse_pr_url
+from src.mcp.github_pr import parse_pr_url, resolve_gh_executable
 from src.rag.agentic import UNKNOWN_ANSWER
 from src.workflow import ReviewPipeline
 
@@ -104,3 +104,9 @@ def test_parse_pr_url():
     }
     with pytest.raises(ValueError):
         parse_pr_url("https://example.com/not-a-pr")
+
+
+def test_resolve_gh_executable():
+    path = resolve_gh_executable()
+    assert path.lower().endswith("gh.exe") or path.endswith("gh")
+    assert Path(path).exists()
