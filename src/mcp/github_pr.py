@@ -65,6 +65,7 @@ class GitHubPrMcpServer(McpServerBase):
         self.post_to_github = post_to_github
         self.comments: list[dict[str, Any]] = []
         self.files: dict[str, str] = {}
+        self.file_changes: list[dict[str, Any]] = []
         self.diff = ""
         self.head_sha = ""
         self.meta: dict[str, Any] = {}
@@ -120,11 +121,29 @@ class GitHubPrMcpServer(McpServerBase):
             files = [files]
         for item in files:
             path = item.get("filename")
-            if not path or item.get("status") == "removed":
+            if not path:
+                continue
+            status = item.get("status") or "modified"
+            change = {
+                "path": path,
+                "status": status,
+                "additions": item.get("additions", 0),
+                "deletions": item.get("deletions", 0),
+            }
+            self.file_changes.append(change)
+            if status == "removed":
                 continue
             content = self._fetch_file(path)
             if content is not None:
                 self.files[path] = content
+        self.meta["file_changes"] = self.file_changes
+        self.meta["change_summary"] = {
+            "added": sum(1 for c in self.file_changes if c["status"] == "added"),
+            "modified": sum(1 for c in self.file_changes if c["status"] == "modified"),
+            "removed": sum(1 for c in self.file_changes if c["status"] == "removed"),
+            "renamed": sum(1 for c in self.file_changes if c["status"] == "renamed"),
+            "total": len(self.file_changes),
+        }
 
     def _fetch_file(self, path: str) -> str | None:
         try:

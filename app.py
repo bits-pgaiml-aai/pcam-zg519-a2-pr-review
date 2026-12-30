@@ -13,6 +13,8 @@ from src.workflow import ReviewPipeline
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_DEMO_PRS = [
+    "https://github.com/bits-pgaiml-aai/pcam-zg519-a2-pr-review/pull/4",
+    "https://github.com/bits-pgaiml-aai/pcam-zg519-a2-pr-review/pull/5",
     "https://github.com/bits-pgaiml-aai/pcam-zg519-a2-pr-review/pull/1",
     "https://github.com/bits-pgaiml-aai/pcam-zg519-a2-pr-review/pull/2",
     "https://github.com/bits-pgaiml-aai/pcam-zg519-a2-pr-review/pull/3",
@@ -41,7 +43,7 @@ with st.sidebar:
             value=DEFAULT_DEMO_PRS[0],
             help="Example: https://github.com/bits-pgaiml-aai/pcam-zg519-a2-pr-review/pull/1",
         )
-        st.caption("Demo PRs: " + " · ".join(f"#{i}" for i in range(1, 4)))
+        st.caption("Mixed add/modify/delete: #4 · #5 · add-only demos: #1 · #2 · #3")
         post_to_github = st.checkbox(
             "Post comments to GitHub (write)",
             value=False,
@@ -73,12 +75,14 @@ else:
     c2.metric("MCP servers", 2)
     c3.metric("A2A protocol", "1.0")
 
+pipeline_preview = None
 with st.expander("MCP server inventory", expanded=False):
     try:
         pipeline_preview = ReviewPipeline(
             ROOT,
             human_approve=False,
             use_llm=False,
+            force_second_pass=False,
             pr_url=pr_url if pr_source == "GitHub PR URL" and pr_url.strip() else None,
         )
         st.json(
@@ -91,6 +95,20 @@ with st.expander("MCP server inventory", expanded=False):
         )
     except Exception as exc:  # noqa: BLE001
         st.warning(f"Could not load MCP inventory yet: {exc}")
+
+if (
+    pr_source == "GitHub PR URL"
+    and pipeline_preview is not None
+    and pipeline_preview.git.meta.get("change_summary")
+):
+    summary = pipeline_preview.git.meta["change_summary"]
+    s1, s2, s3, s4 = st.columns(4)
+    s1.metric("Added files", summary.get("added", 0))
+    s2.metric("Modified files", summary.get("modified", 0))
+    s3.metric("Removed files", summary.get("removed", 0))
+    s4.metric("Total changed", summary.get("total", 0))
+    with st.expander("File change list (added / modified / removed)", expanded=True):
+        st.dataframe(pd.DataFrame(pipeline_preview.git.meta.get("file_changes", [])), use_container_width=True)
 
 if run_clicked:
     selected_url = None
