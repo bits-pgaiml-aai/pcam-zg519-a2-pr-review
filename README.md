@@ -190,3 +190,5 @@ See [`docs/rubric_coverage.md`](docs/rubric_coverage.md) and Moodle steps in [`d
 ## Assignment brief
 
 See [`docs/assignment/`](docs/assignment/).
+
+Viva preparation and team contribution guide: [Word document](docs/Assignment-2-Team-Contributions-and-Viva-Guide.docx) · [editable Markdown source](docs/Assignment-2-Team-Contributions-and-Viva-Guide.md).
