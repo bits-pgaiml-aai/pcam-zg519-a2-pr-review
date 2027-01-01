@@ -1,1 +1,2 @@
-﻿# Keep this file; demo PRs may delete siblings.
+﻿# Retained file — content updated in mixed-refactor PR.
+status=active
