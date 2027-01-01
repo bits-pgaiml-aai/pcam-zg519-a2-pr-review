@@ -188,7 +188,7 @@ with st.sidebar:
         else:
             repo_url = st.text_input("Repository URL", value=DEFAULT_DEMO_REPO)
             pr_state = st.selectbox("PR state", ["open", "all", "closed"], index=0)
-            list_clicked = st.button("List pull requests", use_container_width=True)
+            list_clicked = st.button("List pull requests", width="stretch")
             if list_clicked:
                 try:
                     parsed_repo = parse_repo_url(repo_url)
@@ -226,7 +226,7 @@ with st.sidebar:
     llm_model = st.text_input("Model", value=os.getenv("OLLAMA_MODEL", "qwen3:latest"))
     llm_host = st.text_input("Host", value=os.getenv("OLLAMA_HOST", "http://localhost:11434"))
     show_audit = st.checkbox("Show audit log", value=False)
-    run_clicked = st.button("Review findings", type="primary", use_container_width=True)
+    run_clicked = st.button("Review findings", type="primary", width="stretch")
 
 fixture_meta = json.loads((ROOT / "fixtures" / "sample_pr" / "meta.json").read_text(encoding="utf-8"))
 
@@ -461,7 +461,7 @@ else:
 
     with tab_files:
         if meta.get("file_changes"):
-            st.dataframe(pd.DataFrame(meta["file_changes"]), use_container_width=True)
+            st.dataframe(pd.DataFrame(meta["file_changes"]), width="stretch")
         st.subheader("Finding locations")
         st.dataframe(
             pd.DataFrame(
@@ -476,7 +476,7 @@ else:
                     for f in findings
                 ]
             ),
-            use_container_width=True,
+            width="stretch",
         )
         for finding in findings[:5]:
             _render_finding_card(finding)
