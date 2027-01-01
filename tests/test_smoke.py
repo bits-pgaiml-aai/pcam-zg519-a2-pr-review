@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from src.evaluate import score_against_planted
+from src.diff_view import parse_unified_diff, split_unified_diff_by_file
 from src.mcp import CiMcpServer, GitMcpServer, ToolKind
 from src.mcp.github_pr import (
     list_repo_pull_requests,
@@ -16,6 +17,61 @@ from src.rag.agentic import UNKNOWN_ANSWER
 from src.workflow import ReviewPipeline
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_split_unified_diff_by_file():
+    diff_text = (
+        'diff --git "a/app/checkout helpers.py" "b/app/checkout helpers.py"\n'
+        "--- a/app/checkout helpers.py\n"
+        "+++ b/app/checkout helpers.py\n"
+        "@@ -1 +1 @@\n"
+        "-old\n"
+        "+new\n"
+        "diff --git a/app/admin.py b/app/admin.py\n"
+        "--- a/app/admin.py\n"
+        "+++ b/app/admin.py\n"
+        "@@ -1 +1 @@\n"
+        "-before\n"
+        "+after\n"
+    )
+
+    result = split_unified_diff_by_file(diff_text, ["app/checkout helpers.py", "app/admin.py"])
+
+    assert set(result) == {"app/checkout helpers.py", "app/admin.py"}
+    assert "+new" in result["app/checkout helpers.py"]
+    assert "+after" in result["app/admin.py"]
+
+
+def test_parse_unified_diff_tracks_old_and_new_lines():
+    rows = parse_unified_diff(
+        "@@ -1,3 +1,4 @@ function\n"
+        " context\n"
+        "-old\n"
+        "+new\n"
+        "+extra\n"
+        " tail\n"
+    )
+
+    assert [(row.kind, row.old_line, row.new_line, row.text) for row in rows] == [
+        ("hunk", None, None, "@@ -1,3 +1,4 @@ function"),
+        ("context", 1, 1, "context"),
+        ("deletion", 2, None, "old"),
+        ("addition", None, 2, "new"),
+        ("addition", None, 3, "extra"),
+        ("context", 3, 4, "tail"),
+    ]
+
+
+def test_fixture_contains_mixed_pr_diff_changes():
+    git = GitMcpServer(ROOT / "fixtures" / "sample_pr")
+    checkout_diff = split_unified_diff_by_file(
+        git.get_diff()["diff"],
+        ["app/checkout.py"],
+    )["app/checkout.py"]
+
+    kinds = {row.kind for row in parse_unified_diff(checkout_diff)}
+    assert "addition" in kinds
+    assert "deletion" in kinds
 
 
 def test_mcp_read_write_separated():

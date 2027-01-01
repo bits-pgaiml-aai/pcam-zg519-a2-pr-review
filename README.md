@@ -155,6 +155,8 @@ streamlit run app.py
 
 Open the local URL, keep **Human approval step** enabled, optionally enable **Include LLM comment synthesis**, click **Run PR review**.
 
+The review view supports live finding search and severity filters. **Files changed** displays expandable, GitHub-style diffs with old/new line numbers, associated findings, and session review tracking; diff and evidence previews redact detected secrets. The fixture includes a mixed add/remove change to demonstrate the diff view offline.
+
 ### Review a GitHub PR / repo
 
 1. Ensure network access to `api.github.com` (optional `GITHUB_TOKEN`; `gh` not required).

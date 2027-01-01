@@ -9,6 +9,8 @@ import pandas as pd
 import streamlit as st
 
 from src.evaluate import score_against_planted
+from src.diff_view import parse_unified_diff, split_unified_diff_by_file
+from src.guardrails import GuardrailEngine
 from src.mcp.github_pr import list_repo_pull_requests, parse_pr_url, parse_repo_url
 from src.workflow import ReviewPipeline
 
@@ -101,12 +103,42 @@ html, body, [class*="css"]  {
   background: #f8fafc; font-family: 'IBM Plex Mono', monospace; font-size: 0.82rem;
 }
 .rd-ok { color: #15803d; font-weight: 600; font-size: 0.86rem; }
+.rd-fail { color: #b91c1c; font-weight: 600; font-size: 0.86rem; }
+.rd-pending { color: #64748b; font-weight: 600; font-size: 0.86rem; }
 .rd-rail-item { padding: 0.35rem 0; border-bottom: 1px solid #f1f5f9; font-size: 0.88rem; color: #334155; }
 .rd-code {
   font-family: 'IBM Plex Mono', monospace; font-size: 0.78rem; background: #0f172a; color: #e2e8f0;
   border-radius: 10px; padding: 0.75rem; white-space: pre-wrap; overflow-x: auto;
 }
 .rd-add { color: #86efac; }
+.rd-diff-wrap {
+  max-height: 580px; overflow: auto; border: 1px solid #d0d7de; border-radius: 8px;
+  background: #ffffff; margin: 0.5rem 0 1rem 0;
+}
+.rd-diff-table {
+  border-collapse: collapse; width: 100%; font-family: 'IBM Plex Mono', monospace;
+  font-size: 0.78rem; line-height: 1.55;
+}
+.rd-diff-table td { padding: 2px 7px; white-space: pre; vertical-align: top; }
+.rd-diff-table .rd-diff-old, .rd-diff-table .rd-diff-new {
+  width: 1%; min-width: 2.2rem; text-align: right; color: #636c76; user-select: none;
+  background: #f6f8fa; border-right: 1px solid #d8dee4;
+}
+.rd-diff-table .rd-diff-code { width: 100%; color: #1f2328; }
+.rd-diff-table .rd-diff-context td { background: #ffffff; }
+.rd-diff-table .rd-diff-addition td { background: #e6ffec; }
+.rd-diff-table .rd-diff-deletion td { background: #ffebe9; }
+.rd-diff-table .rd-diff-addition .rd-diff-old,
+.rd-diff-table .rd-diff-deletion .rd-diff-new { background: #f6f8fa; }
+.rd-diff-table .rd-diff-hunk td {
+  background: #ddf4ff; color: #59636e; border-top: 1px solid #d0d7de; border-bottom: 1px solid #d0d7de;
+}
+.rd-diff-sign-add { color: #1a7f37; }
+.rd-diff-sign-delete { color: #cf222e; }
+.rd-diff-sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+  clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
 .rd-panel-label { font-size: 0.75rem; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.06em; }
 </style>
 """,
@@ -116,6 +148,53 @@ html, body, [class*="css"]  {
 
 def _sev_class(severity: str) -> str:
     return (severity or "info").lower()
+
+
+def _status_indicator(status: str) -> tuple[str, str]:
+    normalized = status.strip().lower()
+    if normalized in {"passed", "pass", "success", "successful", "ok"}:
+        return "✓", "rd-ok"
+    if normalized in {"failed", "failure", "error", "cancelled", "timed_out"}:
+        return "✕", "rd-fail"
+    return "•", "rd-pending"
+
+
+def _safe_display_text(text: str) -> str:
+    return GuardrailEngine().redact_secrets(text)
+
+
+def _render_diff_view(diff_text: str, file_path: str) -> None:
+    rows = parse_unified_diff(diff_text)
+    if not rows:
+        st.info("No textual diff is available for this file.")
+        return
+
+    rendered_rows: list[str] = []
+    for row in rows:
+        if row.kind == "hunk":
+            rendered_rows.append(
+                f'<tr class="rd-diff-hunk"><td colspan="3">{html.escape(row.text)}</td></tr>'
+            )
+            continue
+
+        sign = "+" if row.kind == "addition" else "-" if row.kind == "deletion" else " "
+        sign_class = "rd-diff-sign-add" if row.kind == "addition" else "rd-diff-sign-delete"
+        rendered_rows.append(
+            f'<tr class="rd-diff-{row.kind}">'
+            f'<td class="rd-diff-old">{row.old_line if row.old_line is not None else ""}</td>'
+            f'<td class="rd-diff-new">{row.new_line if row.new_line is not None else ""}</td>'
+            f'<td class="rd-diff-code"><span class="{sign_class}">{sign}</span>{html.escape(row.text)}</td>'
+            "</tr>"
+        )
+
+    st.markdown(
+        f'<div class="rd-diff-wrap" role="region" aria-label="Changes in {html.escape(file_path)}">'
+        '<table class="rd-diff-table" aria-label="Unified diff with old and new line numbers">'
+        '<caption class="rd-diff-sr-only">Code changes for '
+        f'{html.escape(file_path)} with separate old and new line numbers</caption>'
+        f"<tbody>{''.join(rendered_rows)}</tbody></table></div>",
+        unsafe_allow_html=True,
+    )
 
 
 def _render_finding_card(finding: dict) -> None:
@@ -147,9 +226,10 @@ def _snippet_for_finding(pipeline: ReviewPipeline, finding) -> str:
         for i in range(start, end):
             prefix = "+" if i == idx else " "
             chunks.append(f"{prefix}{i+1:>4}| {lines[i]}")
-        return "\n".join(chunks) if chunks else finding.evidence
+        snippet = "\n".join(chunks) if chunks else finding.evidence
+        return _safe_display_text(snippet)
     except Exception:  # noqa: BLE001
-        return finding.evidence or ""
+        return _safe_display_text(finding.evidence or "")
 
 
 def _pr_option_label(pr: dict) -> str:
@@ -263,6 +343,13 @@ if run_clicked:
             st.session_state["rd_report"] = report
             st.session_state["rd_score"] = score
             st.session_state["rd_pipeline_meta"] = dict(pipeline.git.meta)
+            file_changes = pipeline.git.meta.get("file_changes") or []
+            changed_paths = [change["path"] for change in file_changes if change.get("path")]
+            if not changed_paths:
+                changed_paths = list(dict.fromkeys(f.file for f in report.findings))
+            diff_text = pipeline.git.get_diff(report.pr_id).get("diff", "")
+            safe_diff = pipeline.guardrails.redact_secrets(diff_text)
+            st.session_state["rd_file_diffs"] = split_unified_diff_by_file(safe_diff, changed_paths)
             st.session_state["rd_ci"] = {
                 "tests": pipeline.ci.get_test_results(report.pr_id),
                 "scans": pipeline.ci.get_scan_results(report.pr_id),
@@ -359,12 +446,41 @@ else:
 
         main_col, rail = st.columns([1.45, 1], gap="large")
         with main_col:
+            severity_options = ["critical", "high", "medium", "low", "info"]
+            filter_col, severity_col = st.columns([1.4, 1])
+            with filter_col:
+                finding_query = st.text_input(
+                    "Find findings",
+                    placeholder="Search title, file, or rule",
+                    type="search",
+                    live=True,
+                    key=f"rd_finding_search_{pr_label}",
+                ).strip().lower()
+            with severity_col:
+                selected_severities = st.multiselect(
+                    "Severity",
+                    options=severity_options,
+                    default=severity_options,
+                    key=f"rd_finding_severity_{pr_label}",
+                )
+            visible_findings = [
+                finding
+                for finding in findings
+                if finding.get("severity") in selected_severities
+                and finding_query
+                in " ".join(
+                    str(finding.get(field, ""))
+                    for field in ("title", "file", "rule", "message")
+                ).lower()
+            ]
             st.markdown(
-                f'<div class="rd-card"><h4>All review · {len(findings)} findings</h4></div>',
+                f'<div class="rd-card"><h4>All review · {len(visible_findings)} of {len(findings)} findings</h4></div>',
                 unsafe_allow_html=True,
             )
-            for finding in findings:
+            for finding in visible_findings:
                 _render_finding_card(finding)
+            if not visible_findings:
+                st.info("No findings match these filters.")
 
             st.markdown('<div class="rd-card"><h4>Changed files / evidence</h4></div>', unsafe_allow_html=True)
             file_changes = meta.get("file_changes") or []
@@ -388,7 +504,7 @@ else:
                 snip = snippets.get(first.get("finding_id"), first.get("evidence", ""))
                 st.markdown("**Highlighted evidence**")
                 st.markdown(
-                    f'<div class="rd-code"><span class="rd-add">{html.escape(snip)}</span></div>',
+                    f'<div class="rd-code"><span class="rd-add">{html.escape(_safe_display_text(snip))}</span></div>',
                     unsafe_allow_html=True,
                 )
                 _render_finding_card(first)
@@ -396,17 +512,23 @@ else:
         with rail:
             tests = ci.get("tests", {})
             scans = ci.get("scans", {})
+            test_status = str(tests.get("status", "n/a"))
+            scan_status = str(scans.get("status", "n/a"))
+            test_icon, test_class = _status_indicator(test_status)
+            scan_icon, scan_class = _status_indicator(scan_status)
+            self_check_status = "passed" if report.self_check_passed else "pending"
+            self_check_icon, self_check_class = _status_indicator(self_check_status)
             st.markdown('<div class="rd-card"><h4>Checks</h4>', unsafe_allow_html=True)
             st.markdown(
-                f'<div class="rd-rail-item"><span class="rd-ok">✓</span> Unit/CI tests · status={html.escape(str(tests.get("status","n/a")))}</div>',
+                f'<div class="rd-rail-item"><span class="{test_class}">{test_icon}</span> Unit/CI tests · status={html.escape(test_status)}</div>',
                 unsafe_allow_html=True,
             )
             st.markdown(
-                f'<div class="rd-rail-item"><span class="rd-ok">✓</span> Security scan · status={html.escape(str(scans.get("status","n/a")))} · issues={len(scans.get("issues", []))}</div>',
+                f'<div class="rd-rail-item"><span class="{scan_class}">{scan_icon}</span> Security scan · status={html.escape(scan_status)} · issues={len(scans.get("issues", []))}</div>',
                 unsafe_allow_html=True,
             )
             st.markdown(
-                f'<div class="rd-rail-item"><span class="rd-ok">✓</span> Self-check · {"passed" if report.self_check_passed else "pending"}</div>',
+                f'<div class="rd-rail-item"><span class="{self_check_class}">{self_check_icon}</span> Self-check · {self_check_status}</div>',
                 unsafe_allow_html=True,
             )
             st.markdown("</div>", unsafe_allow_html=True)
@@ -460,31 +582,71 @@ else:
                 )
 
     with tab_files:
-        if meta.get("file_changes"):
-            st.dataframe(pd.DataFrame(meta["file_changes"]), width="stretch")
-        st.subheader("Finding locations")
-        st.dataframe(
-            pd.DataFrame(
-                [
-                    {
-                        "severity": f.get("severity"),
-                        "file": f.get("file"),
-                        "line": f.get("line"),
-                        "rule": f.get("rule"),
-                        "title": f.get("title"),
-                    }
-                    for f in findings
-                ]
-            ),
-            width="stretch",
-        )
-        for finding in findings[:5]:
-            _render_finding_card(finding)
-            snip = snippets.get(finding.get("finding_id"), finding.get("evidence", ""))
-            st.markdown(
-                f'<div class="rd-code">{html.escape(str(snip))}</div>',
-                unsafe_allow_html=True,
+        file_changes = meta.get("file_changes") or []
+        finding_paths = list(dict.fromkeys(f.get("file", "") for f in findings if f.get("file")))
+        changed_paths = [change["path"] for change in file_changes if change.get("path")] or finding_paths
+        file_query = st.text_input(
+            "Find a changed file",
+            placeholder="Filter by file path",
+            type="search",
+            live=True,
+            key=f"rd_file_search_{pr_label}",
+        ).strip().lower()
+        matching_paths = [path for path in changed_paths if file_query in path.lower()]
+        if matching_paths:
+            reviewed_count = sum(
+                bool(st.session_state.get(f"rd_file_reviewed_{pr_label}_{path}", False))
+                for path in changed_paths
             )
+            st.caption(f"{reviewed_count} of {len(changed_paths)} files reviewed this session")
+            file_diffs = st.session_state.get("rd_file_diffs", {})
+            for index, file_path in enumerate(matching_paths):
+                selected_change = next(
+                    (change for change in file_changes if change.get("path") == file_path),
+                    {},
+                )
+                selected_diff = file_diffs.get(file_path, "")
+                diff_lines = selected_diff.splitlines()
+                additions = sum(1 for line in diff_lines if line.startswith("+") and not line.startswith("+++"))
+                deletions = sum(1 for line in diff_lines if line.startswith("-") and not line.startswith("---"))
+                status = selected_change.get("status")
+                if not status:
+                    status = (
+                        "added"
+                        if "new file mode " in selected_diff
+                        else "removed"
+                        if "deleted file mode " in selected_diff
+                        else "modified"
+                    )
+                additions = selected_change.get("additions", additions)
+                deletions = selected_change.get("deletions", deletions)
+                file_panel = st.expander(
+                    f"{file_path} · +{additions} −{deletions}",
+                    expanded=index < 2,
+                    on_change="rerun",
+                )
+                if file_panel.open:
+                    with file_panel:
+                        viewed_key = f"rd_file_reviewed_{pr_label}_{file_path}"
+                        header_col, viewed_col = st.columns([4, 1], vertical_alignment="center")
+                        header_col.caption(f"{status} · {additions} additions · {deletions} deletions")
+                        viewed_col.checkbox("Viewed", key=viewed_key)
+                        if selected_diff:
+                            _render_diff_view(_safe_display_text(selected_diff), file_path)
+                        else:
+                            st.info("No textual diff is available for this file.")
+
+                        file_findings = [f for f in findings if f.get("file") == file_path]
+                        if file_findings:
+                            st.subheader("Findings in this file")
+                            for finding in file_findings:
+                                _render_finding_card(finding)
+                                snippet = snippets.get(finding.get("finding_id"), finding.get("evidence", ""))
+                                st.code(_safe_display_text(str(snippet)), language="python")
+                        else:
+                            st.success("No findings were reported for this file.")
+        else:
+            st.info("No changed files match this search.")
 
     with tab_activity:
         st.markdown('<div class="rd-card"><h4>Guardrails</h4></div>', unsafe_allow_html=True)
