@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from streamlit.testing.v1 import AppTest
 
 from src.evaluate import score_against_planted
 from src.diff_view import parse_unified_diff, split_unified_diff_by_file
@@ -13,6 +14,7 @@ from src.mcp.github_pr import (
     parse_repo_url,
     resolve_gh_executable,
 )
+from src.models import ReviewReport
 from src.rag.agentic import UNKNOWN_ANSWER
 from src.workflow import ReviewPipeline
 
@@ -72,6 +74,38 @@ def test_fixture_contains_mixed_pr_diff_changes():
     kinds = {row.kind for row in parse_unified_diff(checkout_diff)}
     assert "addition" in kinds
     assert "deletion" in kinds
+
+
+def test_fixture_file_changes_match_diff():
+    git = GitMcpServer(ROOT / "fixtures" / "sample_pr")
+    diff_text = git.get_diff()["diff"]
+    changes = git.meta["file_changes"]
+    paths = [change["path"] for change in changes]
+    diff_paths = [line[6:] for line in diff_text.splitlines() if line.startswith("+++ b/")]
+    assert paths == diff_paths
+
+    sections = split_unified_diff_by_file(diff_text, paths)
+    for change in changes:
+        section = sections[change["path"]]
+        rows = parse_unified_diff(section)
+        assert change["additions"] == sum(row.kind == "addition" for row in rows)
+        assert change["deletions"] == sum(row.kind == "deletion" for row in rows)
+        assert change["status"] == ("added" if "new file mode " in section else "modified")
+
+
+def test_fixture_files_displayed_without_findings():
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=20)
+    app.session_state["rd_report"] = ReviewReport(pr_id="PR-42", branch="feature/checkout-helper")
+    app.run()
+
+    assert not app.exception
+    assert len(app.expander) == 5
+    assert any(expander.label.startswith("app/checkout.py") for expander in app.expander)
+
+    app.text_input(key="rd_file_search_PR-42").set_value("files.py").run()
+    assert not app.exception
+    assert len(app.expander) == 1
+    assert app.expander[0].label.startswith("app/files.py")
 
 
 def test_mcp_read_write_separated():

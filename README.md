@@ -36,6 +36,7 @@ diff → risk split → parallel (review agent || A2A security agent)
 | Tool | Required for | Notes |
 |------|----------------|-------|
 | Python 3.10+ | Always | Fixture demo + Streamlit UI |
+| Streamlit 1.64+ | Always | Required for live search and expandable diff panels; installed from `requirements.txt` |
 | Network to `api.github.com` | **GitHub PR URL** mode | Uses GitHub REST API (no `gh` required for public PRs) |
 | `GITHUB_TOKEN` (optional) | Higher API rate limit / posting comments | Fine-grained or classic PAT |
 | GitHub CLI (`gh`) (optional) | Fallback transport | Used only if API load fails |

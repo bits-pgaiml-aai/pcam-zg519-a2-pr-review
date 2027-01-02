@@ -4,6 +4,13 @@
   "branch": "feature/checkout-helper",
   "base": "main",
   "author": "dev@example.com",
+  "file_changes": [
+    {"path": "app/checkout.py", "status": "modified", "additions": 5, "deletions": 4},
+    {"path": "app/admin.py", "status": "added", "additions": 26, "deletions": 0},
+    {"path": "app/files.py", "status": "added", "additions": 11, "deletions": 0},
+    {"path": "app/auth_utils.py", "status": "added", "additions": 7, "deletions": 0},
+    {"path": "app/render.py", "status": "added", "additions": 6, "deletions": 0}
+  ],
   "planted_defects": [
     {"id": "D01", "rule": "SEC-SECRET-001", "file": "app/checkout.py", "line": 7},
     {"id": "D02", "rule": "SEC-SQLI-001", "file": "app/checkout.py", "line": 18},

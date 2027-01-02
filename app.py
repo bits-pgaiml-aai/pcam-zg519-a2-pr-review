@@ -160,7 +160,7 @@ def _status_indicator(status: str) -> tuple[str, str]:
 
 
 def _safe_display_text(text: str) -> str:
-    return GuardrailEngine().redact_secrets(text)
+    return GuardrailEngine.redact_secrets(text)
 
 
 def _render_diff_view(diff_text: str, file_path: str) -> None:
@@ -266,7 +266,7 @@ with st.sidebar:
             pr_url = st.text_input("Pull request URL", value=DEFAULT_DEMO_PRS[0])
             st.caption("Example: …/pull/4 · mixed diffs #4/#5 · add-only #1–#3")
         else:
-            repo_url = st.text_input("Repository URL", value=DEFAULT_DEMO_REPO)
+            repo_url = st.text_input("Repository URL", value=DEFAULT_DEMO_REPO) or ""
             pr_state = st.selectbox("PR state", ["open", "all", "closed"], index=0)
             list_clicked = st.button("List pull requests", width="stretch")
             if list_clicked:
@@ -449,13 +449,13 @@ else:
             severity_options = ["critical", "high", "medium", "low", "info"]
             filter_col, severity_col = st.columns([1.4, 1])
             with filter_col:
-                finding_query = st.text_input(
+                finding_query = (st.text_input(
                     "Find findings",
                     placeholder="Search title, file, or rule",
                     type="search",
                     live=True,
                     key=f"rd_finding_search_{pr_label}",
-                ).strip().lower()
+                ) or "").strip().lower()
             with severity_col:
                 selected_severities = st.multiselect(
                     "Severity",
@@ -585,13 +585,13 @@ else:
         file_changes = meta.get("file_changes") or []
         finding_paths = list(dict.fromkeys(f.get("file", "") for f in findings if f.get("file")))
         changed_paths = [change["path"] for change in file_changes if change.get("path")] or finding_paths
-        file_query = st.text_input(
+        file_query = (st.text_input(
             "Find a changed file",
             placeholder="Filter by file path",
             type="search",
             live=True,
             key=f"rd_file_search_{pr_label}",
-        ).strip().lower()
+        ) or "").strip().lower()
         matching_paths = [path for path in changed_paths if file_query in path.lower()]
         if matching_paths:
             reviewed_count = sum(

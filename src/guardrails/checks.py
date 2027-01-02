@@ -95,7 +95,8 @@ class GuardrailEngine:
             violations.append("cost_limit_exceeded")
         return GuardrailResult(ok=not violations, violations=violations)
 
-    def redact_secrets(self, text: str) -> str:
+    @staticmethod
+    def redact_secrets(text: str) -> str:
         out = text
         for pattern in SECRET_PATTERNS:
             out = pattern.sub("[REDACTED]", out)
